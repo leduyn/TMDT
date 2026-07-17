@@ -78,8 +78,8 @@ const TabItem = React.memo(function TabItem({
     cancelAnimation(splashOpacity);
     splashScale.value = 0;
     splashOpacity.value = 0.35;
-    splashScale.value = withTiming(2.5, { duration: 350 });
-    splashOpacity.value = withTiming(0, { duration: 350 });
+    splashScale.value = withTiming(2.5, { duration: 250 });
+    splashOpacity.value = withTiming(0, { duration: 250 });
   }, []);
 
   return (
@@ -182,20 +182,20 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     progress.value = 0;
     bounceScale.value = 1;
 
-    notchCenterX.value = withSpring(targetX, { damping: 18, stiffness: 150, mass: 0.8 });
-    progress.value = withTiming(1, { duration: 420 }, () => {
+    notchCenterX.value = withSpring(targetX, { damping: 18, stiffness: 200, mass: 0.8 });
+    progress.value = withTiming(1, { duration: 280 }, () => {
       'worklet';
       bounceScale.value = withSequence(
-        withSpring(1.3, { damping: 6, stiffness: 200 }),
-        withSpring(1, { damping: 10, stiffness: 250 }),
+        withSpring(1.3, { damping: 8, stiffness: 300 }),
+        withSpring(1, { damping: 12, stiffness: 350 }),
       );
     });
 
     iconOpacity.value = withSequence(
-      withTiming(0, { duration: 80 }, () => {
+      withTiming(0, { duration: 50 }, () => {
         runOnJS(setFloatIcon)(nextIcon);
       }),
-      withTiming(1, { duration: 120 }),
+      withTiming(1, { duration: 80 }),
     );
   }, [isReducedMotion, state.routes]);
 
