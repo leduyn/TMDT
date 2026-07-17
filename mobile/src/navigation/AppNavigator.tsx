@@ -71,7 +71,7 @@ export function AppNavigator() {
             <Stack.Screen
               name="CategoryList"
               component={CategoryListScreen}
-              options={{ title: 'Danh mục sản phẩm' }}
+              options={{ headerShown: false }}
             />
             <Stack.Screen
               name="OpenCategories"

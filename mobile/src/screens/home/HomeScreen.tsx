@@ -182,7 +182,7 @@ export function HomeScreen({ navigation }: any) {
             {/* Bento Item 3: Brands (Blue Accent) */}
             <TouchableOpacity 
               style={[styles.bentoCardMini, { backgroundColor: '#E0F2FE', borderColor: '#0284C7' }]}
-              onPress={() => navigation.navigate('CategoryList')}
+              onPress={() => navigation.navigate('CategoryList', { initialTab: 'brand' })}
             >
               <Ionicons name="ribbon-outline" size={32} color="#0284C7" />
               <Text style={[styles.bentoMiniTitle, { color: '#0369A1' }]}>Thương hiệu</Text>

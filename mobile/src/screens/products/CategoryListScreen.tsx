@@ -5,8 +5,7 @@ import {
 } from 'react-native';
 import { SafeScreen } from '../../components/SafeScreen';
 import { useFocusEffect } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
-import { categoryApi, productApi, brandApi } from '../../api/product';
+import { Ionicons } from '@expo/vector-icons';import { categoryApi, productApi, brandApi } from '../../api/product';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing } from '../../theme';
@@ -17,7 +16,7 @@ import { ProductCard } from '../../components/ProductCard';
 import { useGuideTarget } from '../../guide/useGuideTarget';
 import { useGuide } from '../../guide/useGuide';
 
-export function CategoryListScreen({ navigation }: any) {
+export function CategoryListScreen({ navigation, route }: any) {
   const { agencyId, userRole } = useAuth();
   const { addItem } = useCart();
   const { startGuide } = useGuide();
@@ -34,7 +33,9 @@ export function CategoryListScreen({ navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [subLoading, setSubLoading] = useState(false);
 
-  const [sidebarTab, setSidebarTab] = useState<'category' | 'brand'>('category');
+  const [sidebarTab, setSidebarTab] = useState<'category' | 'brand'>(
+    route?.params?.initialTab === 'brand' ? 'brand' : 'category',
+  );
   const [brands, setBrands] = useState<BrandDTO[]>([]);
   const [activeBrand, setActiveBrand] = useState<BrandDTO | null>(null);
   const [brandProducts, setBrandProducts] = useState<ProductDTO[]>([]);
@@ -44,6 +45,9 @@ export function CategoryListScreen({ navigation }: any) {
   useFocusEffect(useCallback(() => {
     loadCategories();
     loadBrands();
+    if (route?.params?.initialTab === 'brand') {
+      setSidebarTab('brand');
+    }
   }, []));
 
   useEffect(() => {
