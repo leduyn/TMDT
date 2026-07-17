@@ -288,13 +288,13 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
 
   return (
     <View style={[styles.container, { paddingBottom: 0 }]} onLayout={onContainerLayout}>
-      <Animated.View style={[styles.floatingBtn, floatingBtnStyle]}>
-        <Animated.View style={iconStyle}>
-          <Ionicons name={floatIcon} size={24} color="#ffffff" />
-        </Animated.View>
-      </Animated.View>
-
       <View style={styles.bar}>
+        <Animated.View style={[styles.floatingBtn, floatingBtnStyle]}>
+          <Animated.View style={iconStyle}>
+            <Ionicons name={floatIcon} size={24} color="#ffffff" />
+          </Animated.View>
+        </Animated.View>
+
         <Svg width="100%" height={BAR_HEIGHT} style={styles.svgOverlay}>
           <AnimatedPath animatedProps={animatedProps} fill={Colors.primary} />
         </Svg>
@@ -336,7 +336,6 @@ const styles = StyleSheet.create({
   floatingBtn: {
     position: 'absolute',
     top: -BTN_RADIUS + 4,
-    left: 0,
     width: BTN_SIZE,
     height: BTN_SIZE,
     borderRadius: BTN_RADIUS,
