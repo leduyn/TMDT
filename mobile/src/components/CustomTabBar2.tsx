@@ -120,6 +120,7 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   const bounceScale = useSharedValue(1);
   const squashScaleX = useSharedValue(1);
   const squashScaleY = useSharedValue(1);
+  const squashTranslateY = useSharedValue(0);
   const iconOpacity = useSharedValue(1);
   const notchCenterX = useSharedValue(0);
   const containerWidthSV = useSharedValue(375);
@@ -136,7 +137,7 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     return {
       transform: [
         { translateX: x },
-        { translateY: y },
+        { translateY: y + squashTranslateY.value },
         { scaleX: bounceScale.value * squashScaleX.value },
         { scaleY: bounceScale.value * squashScaleY.value },
       ],
@@ -170,6 +171,7 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
       bounceScale.value = 1;
       squashScaleX.value = 1;
       squashScaleY.value = 1;
+      squashTranslateY.value = 0;
       iconOpacity.value = 1;
       return;
     }
@@ -182,6 +184,7 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     cancelAnimation(bounceScale);
     cancelAnimation(squashScaleX);
     cancelAnimation(squashScaleY);
+    cancelAnimation(squashTranslateY);
     cancelAnimation(iconOpacity);
 
     startX.value = endX.value;
@@ -190,19 +193,23 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     bounceScale.value = 1;
     squashScaleX.value = 1;
     squashScaleY.value = 1;
+    squashTranslateY.value = 0;
 
     notchCenterX.value = withSpring(targetX, { damping: 14, stiffness: 200, mass: 0.8 });
     progress.value = withTiming(1, { duration: 300 }, () => {
       'worklet';
       bounceScale.value = withSequence(
-        withSpring(1.3, { damping: 10, stiffness: 300 }),
+        withSpring(1.25, { damping: 10, stiffness: 300 }),
         withSpring(1, { damping: 10, stiffness: 300 }),
       );
-      squashScaleX.value = withTiming(1.10, { duration: 60 }, () => {
+      squashScaleX.value = withTiming(1.20, { duration: 60 }, () => {
         squashScaleX.value = withSpring(1, { damping: 10, stiffness: 300 });
       });
-      squashScaleY.value = withTiming(0.90, { duration: 60 }, () => {
+      squashScaleY.value = withTiming(0.80, { duration: 60 }, () => {
         squashScaleY.value = withSpring(1, { damping: 10, stiffness: 300 });
+      });
+      squashTranslateY.value = withTiming(6, { duration: 60 }, () => {
+        squashTranslateY.value = withSpring(0, { damping: 10, stiffness: 300 });
       });
     });
 
