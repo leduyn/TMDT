@@ -138,8 +138,9 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
       transform: [
         { translateX: x },
         { translateY: y + squashTranslateY.value },
-        { scaleX: bounceScale.value * squashScaleX.value },
-        { scaleY: bounceScale.value * squashScaleY.value },
+        { scale: bounceScale.value },
+        { scaleX: squashScaleX.value },
+        { scaleY: squashScaleY.value },
       ],
     };
   });
@@ -198,18 +199,18 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     notchCenterX.value = withSpring(targetX, { damping: 14, stiffness: 200, mass: 0.8 });
     progress.value = withTiming(1, { duration: 300 }, () => {
       'worklet';
-      bounceScale.value = withSequence(
-        withSpring(1.25, { damping: 10, stiffness: 300 }),
-        withSpring(1, { damping: 10, stiffness: 300 }),
-      );
-      squashScaleX.value = withTiming(1.20, { duration: 60 }, () => {
-        squashScaleX.value = withSpring(1, { damping: 10, stiffness: 300 });
-      });
-      squashScaleY.value = withTiming(0.80, { duration: 60 }, () => {
-        squashScaleY.value = withSpring(1, { damping: 10, stiffness: 300 });
-      });
-      squashTranslateY.value = withTiming(6, { duration: 60 }, () => {
-        squashTranslateY.value = withSpring(0, { damping: 10, stiffness: 300 });
+      bounceScale.value = withSpring(1.25, { damping: 10, stiffness: 300 }, () => {
+        bounceScale.value = withSpring(1, { damping: 10, stiffness: 300 }, () => {
+          squashScaleX.value = withTiming(1.25, { duration: 70 }, () => {
+            squashScaleX.value = withSpring(1, { damping: 12, stiffness: 400 });
+          });
+          squashScaleY.value = withTiming(0.70, { duration: 70 }, () => {
+            squashScaleY.value = withSpring(1, { damping: 12, stiffness: 400 });
+          });
+          squashTranslateY.value = withTiming(12, { duration: 70 }, () => {
+            squashTranslateY.value = withSpring(0, { damping: 12, stiffness: 400 });
+          });
+        });
       });
     });
 
