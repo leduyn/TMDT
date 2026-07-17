@@ -76,10 +76,10 @@ const TabItem = React.memo(function TabItem({
   const animateSplash = useCallback(() => {
     cancelAnimation(splashScale);
     cancelAnimation(splashOpacity);
-    splashScale.value = 0;
-    splashOpacity.value = 0.35;
-    splashScale.value = withTiming(2.5, { duration: 250 });
-    splashOpacity.value = withTiming(0, { duration: 250 });
+    splashScale.value = 0.2;
+    splashOpacity.value = 0.25;
+    splashScale.value = withTiming(1.8, { duration: 220 });
+    splashOpacity.value = withTiming(0, { duration: 220 });
   }, []);
 
   return (
@@ -118,6 +118,8 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   const startX = useSharedValue(0);
   const endX = useSharedValue(0);
   const bounceScale = useSharedValue(1);
+  const squashScaleX = useSharedValue(1);
+  const squashScaleY = useSharedValue(1);
   const iconOpacity = useSharedValue(1);
   const notchCenterX = useSharedValue(0);
   const containerWidthSV = useSharedValue(375);
@@ -135,7 +137,8 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
       transform: [
         { translateX: x },
         { translateY: y },
-        { scale: bounceScale.value },
+        { scaleX: bounceScale.value * squashScaleX.value },
+        { scaleY: bounceScale.value * squashScaleY.value },
       ],
     };
   });
@@ -165,6 +168,8 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
       endX.value = targetX - BTN_RADIUS;
       progress.value = 0;
       bounceScale.value = 1;
+      squashScaleX.value = 1;
+      squashScaleY.value = 1;
       iconOpacity.value = 1;
       return;
     }
@@ -175,20 +180,30 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     cancelAnimation(notchCenterX);
     cancelAnimation(progress);
     cancelAnimation(bounceScale);
+    cancelAnimation(squashScaleX);
+    cancelAnimation(squashScaleY);
     cancelAnimation(iconOpacity);
 
     startX.value = endX.value;
     endX.value = targetX - BTN_RADIUS;
     progress.value = 0;
     bounceScale.value = 1;
+    squashScaleX.value = 1;
+    squashScaleY.value = 1;
 
-    notchCenterX.value = withSpring(targetX, { damping: 18, stiffness: 200, mass: 0.8 });
-    progress.value = withTiming(1, { duration: 280 }, () => {
+    notchCenterX.value = withSpring(targetX, { damping: 14, stiffness: 200, mass: 0.8 });
+    progress.value = withTiming(1, { duration: 300 }, () => {
       'worklet';
       bounceScale.value = withSequence(
-        withSpring(1.3, { damping: 8, stiffness: 300 }),
-        withSpring(1, { damping: 12, stiffness: 350 }),
+        withSpring(1.3, { damping: 10, stiffness: 300 }),
+        withSpring(1, { damping: 10, stiffness: 300 }),
       );
+      squashScaleX.value = withTiming(1.10, { duration: 60 }, () => {
+        squashScaleX.value = withSpring(1, { damping: 10, stiffness: 300 });
+      });
+      squashScaleY.value = withTiming(0.90, { duration: 60 }, () => {
+        squashScaleY.value = withSpring(1, { damping: 10, stiffness: 300 });
+      });
     });
 
     iconOpacity.value = withSequence(
