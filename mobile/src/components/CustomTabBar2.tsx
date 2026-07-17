@@ -147,8 +147,8 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   const animatedProps = useAnimatedProps(() => {
     const depth = interpolate(
       progress.value,
-      [0, 0.9, 1],
-      [0, 0, CURVE_DEPTH],
+      [0, 0.001, 0.9, 1],
+      [CURVE_DEPTH, 0, 0, CURVE_DEPTH],
     );
     return {
       d: buildPath(notchCenterX.value, containerWidthSV.value, depth),
