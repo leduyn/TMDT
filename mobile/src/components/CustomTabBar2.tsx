@@ -1,10 +1,23 @@
-import React, { useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated, LayoutChangeEvent } from 'react-native';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import type { Route } from '@react-navigation/native';
 import { Colors } from '../theme';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  useAnimatedProps,
+  withSpring,
+  withSequence,
+  withTiming,
+  withDelay,
+  cancelAnimation,
+  useReducedMotion,
+  runOnJS,
+} from 'react-native-reanimated';
 
 const TAB_ICONS: Record<string, { active: keyof typeof Ionicons.glyphMap; inactive: keyof typeof Ionicons.glyphMap }> = {
   Home: { active: 'home', inactive: 'home-outline' },
@@ -23,215 +36,242 @@ const BTN_SIZE = 50;
 const BTN_RADIUS = BTN_SIZE / 2;
 const CUT_RADIUS = 28;
 const CUT_DEPTH = 32;
+const CURVE_WIDTH = CUT_RADIUS * 1.7;
+const CURVE_DEPTH = CUT_DEPTH;
 
-export function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+const buildPath = (cx: number, W: number) => {
+  'worklet';
+  const parts = [
+    `M 0,0 L ${cx - CURVE_WIDTH},0`,
+    `C ${cx - CURVE_WIDTH + 20},0 ${cx - 22},${CURVE_DEPTH} ${cx},${CURVE_DEPTH}`,
+    `C ${cx + 22},${CURVE_DEPTH} ${cx + CURVE_WIDTH - 20},0 ${cx + CURVE_WIDTH},0`,
+    `L ${W},0 L ${W},${BAR_HEIGHT} L 0,${BAR_HEIGHT} Z`,
+  ];
+  return parts.join(' ');
+};
+
+interface TabItemProps {
+  route: Route<string>;
+  index: number;
+  isFocused: boolean;
+  label: string;
+  iconName?: keyof typeof Ionicons.glyphMap;
+  onTabLayout: (index: number, e: LayoutChangeEvent) => void;
+  onTabPress: () => void;
+}
+
+const TabItem = React.memo(function TabItem({
+  index, isFocused, label, iconName, onTabLayout, onTabPress,
+}: TabItemProps) {
+  return (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      onPress={onTabPress}
+      onLayout={(e) => onTabLayout(index, e)}
+      style={styles.tab}
+    >
+      <Ionicons
+        name={iconName || 'help-circle-outline'}
+        size={22}
+        color={isFocused ? '#ffffff' : 'rgba(255,255,255,0.55)'}
+        style={isFocused && { opacity: 0 }}
+      />
+      <Text
+        style={[
+          styles.tabLabel,
+          { color: isFocused ? '#ffffff' : 'rgba(255,255,255,0.55)' },
+          isFocused && { opacity: 0 },
+        ]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+});
+
+function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const isReducedMotion = useReducedMotion();
 
-  const translateX = useRef(new Animated.Value(0)).current;
-  const floatScale = useRef(new Animated.Value(1)).current;
-  const floatTranslateY = useRef(new Animated.Value(0)).current;
-  const iconOpacity = useRef(new Animated.Value(1)).current;
+  const translateX = useSharedValue(0);
+  const floatScale = useSharedValue(1);
+  const floatTranslateY = useSharedValue(0);
+  const iconOpacity = useSharedValue(1);
+  const notchCenterX = useSharedValue(0);
+  const containerWidthSV = useSharedValue(375);
+
   const tabCenters = useRef<number[]>([]);
-  const containerWidth = useRef(0);
-  const [pathD, setPathD] = useState('');
+
   const [floatIcon, setFloatIcon] = useState<keyof typeof Ionicons.glyphMap>('home');
 
-  const activeRouteName = state.routes[state.index]?.name;
+  const floatingBtnStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: translateX.value },
+      { translateY: floatTranslateY.value },
+      { scale: floatScale.value },
+    ],
+  }));
 
-  const buildPath = (cx: number, W: number) => {
-    const curveWidth = 48;  // Mở rộng tối đa
-    const curveDepth = 32;  // Đảm bảo độ sâu tương ứng
+  const iconStyle = useAnimatedStyle(() => ({
+    opacity: iconOpacity.value,
+  }));
 
-    return `
-    M 0,0 
-    L ${cx - curveWidth},0 
-    C ${cx - curveWidth + 20},0 ${cx - 22},${curveDepth} ${cx},${curveDepth}
-    C ${cx + 22},${curveDepth} ${cx + curveWidth - 20},0 ${cx + curveWidth},0
-    L ${W},0 
-    L ${W},${BAR_HEIGHT} 
-    L 0,${BAR_HEIGHT} 
-    Z
-  `;
-  };
+  const animatedProps = useAnimatedProps(() => ({
+    d: buildPath(notchCenterX.value, containerWidthSV.value),
+  }));
 
-  const animateTo = (index: number) => {
+  const animateTo = useCallback((index: number) => {
     const targetX = tabCenters.current[index];
     if (targetX === undefined) return;
 
+    if (isReducedMotion) {
+      notchCenterX.value = targetX;
+      translateX.value = targetX - BTN_RADIUS;
+      iconOpacity.value = 1;
+      floatScale.value = 1;
+      floatTranslateY.value = 0;
+      return;
+    }
+
     const route = state.routes[index];
     const nextIcon = FLOATING_ICONS[route?.name] || 'help';
-    const W = containerWidth.current || 375;
-    setPathD(buildPath(targetX, W));
-    setFloatIcon(nextIcon);
 
-    Animated.parallel([
-      Animated.spring(translateX, {
-        toValue: targetX - BTN_RADIUS,
-        damping: 18,
-        stiffness: 150,
-        mass: 0.8,
-        useNativeDriver: true,
+    cancelAnimation(notchCenterX);
+    cancelAnimation(translateX);
+    cancelAnimation(floatScale);
+    cancelAnimation(floatTranslateY);
+    cancelAnimation(iconOpacity);
+
+    notchCenterX.value = withSpring(targetX, { damping: 18, stiffness: 150, mass: 0.8 });
+    translateX.value = withSpring(targetX - BTN_RADIUS, { damping: 18, stiffness: 150, mass: 0.8 });
+
+    iconOpacity.value = withSequence(
+      withTiming(0, { duration: 80 }, () => {
+        runOnJS(setFloatIcon)(nextIcon);
       }),
-      Animated.sequence([
-        Animated.timing(iconOpacity, {
-          toValue: 0,
-          duration: 80,
-          useNativeDriver: true,
-        }),
-        Animated.parallel([
-          Animated.spring(floatScale, {
-            toValue: 1.2,
-            damping: 8,
-            stiffness: 200,
-            useNativeDriver: true,
-          }),
-          Animated.spring(floatTranslateY, {
-            toValue: -14,
-            damping: 8,
-            stiffness: 200,
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.parallel([
-          Animated.spring(floatScale, {
-            toValue: 1,
-            damping: 12,
-            stiffness: 180,
-            useNativeDriver: true,
-          }),
-          Animated.spring(floatTranslateY, {
-            toValue: 0,
-            damping: 12,
-            stiffness: 180,
-            useNativeDriver: true,
-          }),
-          Animated.timing(iconOpacity, {
-            toValue: 1,
-            duration: 120,
-            useNativeDriver: true,
-          }),
-        ]),
-      ]),
-    ]).start();
-  };
+      withTiming(1, { duration: 120 }),
+    );
 
-  const onContainerLayout = (e: LayoutChangeEvent) => {
+    floatScale.value = withSequence(
+      withDelay(80, withSpring(1.2, { damping: 8, stiffness: 200 })),
+      withSpring(1, { damping: 12, stiffness: 180 }),
+    );
+
+    floatTranslateY.value = withSequence(
+      withDelay(80, withSpring(-14, { damping: 8, stiffness: 200 })),
+      withSpring(0, { damping: 12, stiffness: 180 }),
+    );
+  }, [isReducedMotion, state.routes]);
+
+  useEffect(() => {
+    if (!tabCenters.current[state.index]) return;
+    animateTo(state.index);
+  }, [state.index, state.routes, animateTo]);
+
+  const handleTabPress = useCallback(
+    (route: (typeof state.routes)[0], isFocused: boolean) => {
+      const event = navigation.emit({
+        type: 'tabPress',
+        target: route.key,
+        canPreventDefault: true,
+      });
+      if (!isFocused && !event.defaultPrevented) {
+        navigation.navigate(route.name);
+      }
+    },
+    [navigation],
+  );
+
+  const onContainerLayout = useCallback((e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
-    containerWidth.current = w;
+    containerWidthSV.value = w;
     const center = w / state.routes.length / 2;
     tabCenters.current[0] = center;
 
     const firstRoute = state.routes[0];
     if (firstRoute) setFloatIcon(FLOATING_ICONS[firstRoute.name] || 'help');
 
-    translateX.setValue(center - BTN_RADIUS);
-    setPathD(buildPath(center, w));
-  };
+    notchCenterX.value = center;
+    translateX.value = center - BTN_RADIUS;
+  }, []);
 
-  const onTabLayout = (index: number, e: LayoutChangeEvent) => {
+  const onTabLayout = useCallback((index: number, e: LayoutChangeEvent) => {
     const { x, width } = e.nativeEvent.layout;
     tabCenters.current[index] = x + width / 2;
     if (index === 0 && tabCenters.current[0]) {
       const cx = tabCenters.current[0];
-      translateX.setValue(cx - BTN_RADIUS);
-      setPathD(buildPath(cx, containerWidth.current || 375));
+      notchCenterX.value = cx;
+      translateX.value = cx - BTN_RADIUS;
     }
-  };
+  }, []);
+
+  const tabItemsData = useMemo(
+    () => state.routes.map((route, index) => {
+      const { options } = descriptors[route.key];
+      const label = (options.tabBarLabel ?? options.title ?? route.name) as string;
+      const icons = TAB_ICONS[route.name];
+      const isFocused = state.index === index;
+      return {
+        key: route.key,
+        route,
+        index,
+        isFocused,
+        label,
+        iconName: isFocused ? icons?.active : icons?.inactive,
+      };
+    }),
+    [state.routes, state.index, descriptors],
+  );
 
   return (
     <View style={[styles.container, { paddingBottom: 0 }]} onLayout={onContainerLayout}>
-      <Animated.View
-        style={[
-          styles.floatingBtn,
-          {
-            transform: [
-              { translateX },
-              { translateY: floatTranslateY },
-              { scale: floatScale },
-            ],
-          },
-        ]}
-      >
-        <Animated.View style={{ opacity: iconOpacity }}>
+      <Animated.View style={[styles.floatingBtn, floatingBtnStyle]}>
+        <Animated.View style={iconStyle}>
           <Ionicons name={floatIcon} size={24} color="#ffffff" />
         </Animated.View>
       </Animated.View>
 
       <View style={styles.bar}>
         <Svg width="100%" height={BAR_HEIGHT} style={styles.svgOverlay}>
-          <Path d={pathD} fill={Colors.primary} />
+          <AnimatedPath animatedProps={animatedProps} fill={Colors.primary} />
         </Svg>
 
         <View style={styles.tabsRow}>
-          {state.routes.map((route, index) => {
-            const { options } = descriptors[route.key];
-            const label =
-              options.tabBarLabel !== undefined
-                ? options.tabBarLabel
-                : options.title !== undefined
-                  ? options.title
-                  : route.name;
-
-            const isFocused = state.index === index;
-            const icons = TAB_ICONS[route.name];
-            const iconName = isFocused ? icons?.active : icons?.inactive;
-
-            return (
-              <TouchableOpacity
-                key={route.key}
-                activeOpacity={0.7}
-                onPress={() => {
-                  const event = navigation.emit({
-                    type: 'tabPress',
-                    target: route.key,
-                    canPreventDefault: true,
-                  });
-                  if (!isFocused && !event.defaultPrevented) {
-                    animateTo(index);
-                    navigation.navigate(route.name);
-                  }
-                }}
-                onLayout={(e) => onTabLayout(index, e)}
-                style={styles.tab}
-              >
-                <Ionicons
-                  name={iconName || 'help-circle-outline'}
-                  size={22}
-                  color={isFocused ? '#ffffff' : 'rgba(255,255,255,0.55)'}
-                  style={isFocused && { opacity: 0 }}
-                />
-                <Text
-                  style={[
-                    styles.tabLabel,
-                    { color: isFocused ? '#ffffff' : 'rgba(255,255,255,0.55)' },
-                    isFocused && { opacity: 0 },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {label as string}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+          {tabItemsData.map(({ key, route, index, isFocused, label, iconName }) => (
+            <TabItem
+              key={key}
+              route={route}
+              index={index}
+              isFocused={isFocused}
+              label={label}
+              iconName={iconName}
+              onTabLayout={onTabLayout}
+              onTabPress={() => handleTabPress(route, isFocused)}
+            />
+          ))}
         </View>
       </View>
-      {/* 3. ĐÂY LÀ PHẦN QUYẾT ĐỊNH: View đệm Safe Area có màu Primary */}
+
       <View
         style={{
           width: '100%',
-          height: insets.bottom, // Độ cao bằng đúng phần đệm an toàn
-          backgroundColor: Colors.primary, // Đổi màu này thành màu Primary của bạn (Ví dụ: màu xanh lá)
+          height: insets.bottom,
+          backgroundColor: Colors.primary,
         }}
       />
     </View>
   );
 }
 
+export { CustomTabBar2 };
+
 const styles = StyleSheet.create({
   container: {
     position: 'relative',
     alignItems: 'center',
-    //backgroundColor: '#1C1C1E',
   },
   floatingBtn: {
     position: 'absolute',
@@ -255,7 +295,6 @@ const styles = StyleSheet.create({
     height: BAR_HEIGHT,
     position: 'relative',
     backgroundColor: 'transparent',
-    //backgroundColor: 'blue',
   },
   svgOverlay: {
     position: 'absolute',
