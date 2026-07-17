@@ -10,10 +10,10 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   useAnimatedProps,
+  interpolate,
   withSpring,
   withSequence,
   withTiming,
-  withDelay,
   cancelAnimation,
   useReducedMotion,
   runOnJS,
@@ -41,12 +41,12 @@ const CURVE_DEPTH = CUT_DEPTH;
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-const buildPath = (cx: number, W: number) => {
+const buildPath = (cx: number, W: number, depth: number) => {
   'worklet';
   const parts = [
     `M 0,0 L ${cx - CURVE_WIDTH},0`,
-    `C ${cx - CURVE_WIDTH + 20},0 ${cx - 22},${CURVE_DEPTH} ${cx},${CURVE_DEPTH}`,
-    `C ${cx + 22},${CURVE_DEPTH} ${cx + CURVE_WIDTH - 20},0 ${cx + CURVE_WIDTH},0`,
+    `C ${cx - CURVE_WIDTH + 20},0 ${cx - 22},${depth} ${cx},${depth}`,
+    `C ${cx + 22},${depth} ${cx + CURVE_WIDTH - 20},0 ${cx + CURVE_WIDTH},0`,
     `L ${W},0 L ${W},${BAR_HEIGHT} L 0,${BAR_HEIGHT} Z`,
   ];
   return parts.join(' ');
@@ -65,13 +65,31 @@ interface TabItemProps {
 const TabItem = React.memo(function TabItem({
   index, isFocused, label, iconName, onTabLayout, onTabPress,
 }: TabItemProps) {
+  const splashScale = useSharedValue(0);
+  const splashOpacity = useSharedValue(0);
+
+  const splashStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: splashScale.value }],
+    opacity: splashOpacity.value,
+  }));
+
+  const animateSplash = useCallback(() => {
+    cancelAnimation(splashScale);
+    cancelAnimation(splashOpacity);
+    splashScale.value = 0;
+    splashOpacity.value = 0.35;
+    splashScale.value = withTiming(2.5, { duration: 350 });
+    splashOpacity.value = withTiming(0, { duration: 350 });
+  }, []);
+
   return (
     <TouchableOpacity
-      activeOpacity={0.7}
-      onPress={onTabPress}
+      activeOpacity={1}
+      onPress={() => { animateSplash(); onTabPress(); }}
       onLayout={(e) => onTabLayout(index, e)}
       style={styles.tab}
     >
+      <Animated.View style={[styles.splash, splashStyle]} />
       <Ionicons
         name={iconName || 'help-circle-outline'}
         size={22}
@@ -96,9 +114,10 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const isReducedMotion = useReducedMotion();
 
-  const translateX = useSharedValue(0);
-  const floatScale = useSharedValue(1);
-  const floatTranslateY = useSharedValue(0);
+  const progress = useSharedValue(0);
+  const startX = useSharedValue(0);
+  const endX = useSharedValue(0);
+  const bounceScale = useSharedValue(1);
   const iconOpacity = useSharedValue(1);
   const notchCenterX = useSharedValue(0);
   const containerWidthSV = useSharedValue(375);
@@ -107,21 +126,34 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
 
   const [floatIcon, setFloatIcon] = useState<keyof typeof Ionicons.glyphMap>('home');
 
-  const floatingBtnStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: translateX.value },
-      { translateY: floatTranslateY.value },
-      { scale: floatScale.value },
-    ],
-  }));
+  const ARC_HEIGHT = 45;
+
+  const floatingBtnStyle = useAnimatedStyle(() => {
+    const x = interpolate(progress.value, [0, 1], [startX.value, endX.value]);
+    const y = -Math.sin(progress.value * Math.PI) * ARC_HEIGHT;
+    return {
+      transform: [
+        { translateX: x },
+        { translateY: y },
+        { scale: bounceScale.value },
+      ],
+    };
+  });
 
   const iconStyle = useAnimatedStyle(() => ({
     opacity: iconOpacity.value,
   }));
 
-  const animatedProps = useAnimatedProps(() => ({
-    d: buildPath(notchCenterX.value, containerWidthSV.value),
-  }));
+  const animatedProps = useAnimatedProps(() => {
+    const depth = interpolate(
+      progress.value,
+      [0, 0.9, 1],
+      [0, 0, CURVE_DEPTH],
+    );
+    return {
+      d: buildPath(notchCenterX.value, containerWidthSV.value, depth),
+    };
+  });
 
   const animateTo = useCallback((index: number) => {
     const targetX = tabCenters.current[index];
@@ -129,10 +161,11 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
 
     if (isReducedMotion) {
       notchCenterX.value = targetX;
-      translateX.value = targetX - BTN_RADIUS;
+      startX.value = targetX - BTN_RADIUS;
+      endX.value = targetX - BTN_RADIUS;
+      progress.value = 0;
+      bounceScale.value = 1;
       iconOpacity.value = 1;
-      floatScale.value = 1;
-      floatTranslateY.value = 0;
       return;
     }
 
@@ -140,29 +173,29 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     const nextIcon = FLOATING_ICONS[route?.name] || 'help';
 
     cancelAnimation(notchCenterX);
-    cancelAnimation(translateX);
-    cancelAnimation(floatScale);
-    cancelAnimation(floatTranslateY);
+    cancelAnimation(progress);
+    cancelAnimation(bounceScale);
     cancelAnimation(iconOpacity);
 
+    startX.value = endX.value;
+    endX.value = targetX - BTN_RADIUS;
+    progress.value = 0;
+    bounceScale.value = 1;
+
     notchCenterX.value = withSpring(targetX, { damping: 18, stiffness: 150, mass: 0.8 });
-    translateX.value = withSpring(targetX - BTN_RADIUS, { damping: 18, stiffness: 150, mass: 0.8 });
+    progress.value = withTiming(1, { duration: 420 }, () => {
+      'worklet';
+      bounceScale.value = withSequence(
+        withSpring(1.3, { damping: 6, stiffness: 200 }),
+        withSpring(1, { damping: 10, stiffness: 250 }),
+      );
+    });
 
     iconOpacity.value = withSequence(
       withTiming(0, { duration: 80 }, () => {
         runOnJS(setFloatIcon)(nextIcon);
       }),
       withTiming(1, { duration: 120 }),
-    );
-
-    floatScale.value = withSequence(
-      withDelay(80, withSpring(1.2, { damping: 8, stiffness: 200 })),
-      withSpring(1, { damping: 12, stiffness: 180 }),
-    );
-
-    floatTranslateY.value = withSequence(
-      withDelay(80, withSpring(-14, { damping: 8, stiffness: 200 })),
-      withSpring(0, { damping: 12, stiffness: 180 }),
     );
   }, [isReducedMotion, state.routes]);
 
@@ -195,7 +228,9 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     if (firstRoute) setFloatIcon(FLOATING_ICONS[firstRoute.name] || 'help');
 
     notchCenterX.value = center;
-    translateX.value = center - BTN_RADIUS;
+    startX.value = center - BTN_RADIUS;
+    endX.value = center - BTN_RADIUS;
+    progress.value = 0;
   }, []);
 
   const onTabLayout = useCallback((index: number, e: LayoutChangeEvent) => {
@@ -204,7 +239,9 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
     if (index === 0 && tabCenters.current[0]) {
       const cx = tabCenters.current[0];
       notchCenterX.value = cx;
-      translateX.value = cx - BTN_RADIUS;
+      startX.value = cx - BTN_RADIUS;
+      endX.value = cx - BTN_RADIUS;
+      progress.value = 0;
     }
   }, []);
 
@@ -311,6 +348,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 4,
+    overflow: 'hidden',
+  },
+  splash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.18)',
   },
   tabLabel: {
     fontSize: 11,
