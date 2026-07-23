@@ -1,9 +1,6 @@
 package com.anhtin.tmdt.backend.modules.product.service;
 
-import com.anhtin.tmdt.backend.modules.agency.entity.AgencyCategorySelection;
-import com.anhtin.tmdt.backend.modules.agency.entity.AgencyOpenedCategory;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyCategorySelectionRepository;
-import com.anhtin.tmdt.backend.modules.agency.repository.AgencyOpenedCategoryRepository;
 import com.anhtin.tmdt.backend.modules.product.dto.CategoryRequest;
 import com.anhtin.tmdt.backend.modules.common.dto.CategoryDTO;
 import com.anhtin.tmdt.backend.modules.product.entity.Category;
@@ -37,9 +34,6 @@ public class CategoryService {
 
     @Autowired
     private AgencyCategorySelectionRepository categorySelectionRepository;
-
-    @Autowired
-    private AgencyOpenedCategoryRepository openedCategoryRepository;
 
     private Map<Integer, String> levelNamesCache;
 
@@ -349,18 +343,9 @@ public class CategoryService {
         Map<Integer, String> levelNames = getLevelNames();
         Set<Long> allowedIds = new HashSet<>();
 
-        List<AgencyOpenedCategory> opened = openedCategoryRepository.findByAgencyId(agencyId);
-        List<Long> sourceCategoryIds;
-
-        if (!opened.isEmpty()) {
-            sourceCategoryIds = opened.stream()
-                    .map(AgencyOpenedCategory::getCategoryId)
-                    .collect(Collectors.toList());
-        } else {
-            sourceCategoryIds = categorySelectionRepository.findByAgencyId(agencyId).stream()
-                    .map(AgencyCategorySelection::getCategoryId)
-                    .collect(Collectors.toList());
-        }
+        Set<Long> sourceCategoryIds = categorySelectionRepository.findByAgencyId(agencyId).stream()
+                .map(cs -> cs.getCategoryId())
+                .collect(Collectors.toSet());
 
         for (Long catId : sourceCategoryIds) {
             allowedIds.addAll(getAllDescendantIds(catId));

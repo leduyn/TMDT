@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { agencyApi, AgencyDTO, AgencyApproveRequest, customerApi, CustomerDTO, orderApi, OrderDTO, creditApi, CreditDetail, priceListApi, PriceListDTO, priceUpdateVoucherApi, PriceUpdateVoucherDTO, customerPriceApi, AgencyProductPriceDTO, AgencyProductPriceHistoryDTO, PricePageResponse, categoryApi, CategoryDTO, productTypeApi, ProductTypeDTO, surveyApi, SurveyAnswerDTO } from '@/lib/api';
+import { agencyApi, AgencyDTO, AgencyApproveRequest, customerApi, CustomerDTO, orderApi, OrderDTO, creditApi, CreditDetail, priceListApi, PriceListDTO, priceUpdateVoucherApi, PriceUpdateVoucherDTO, customerPriceApi, AgencyProductPriceDTO, AgencyProductPriceHistoryDTO, PricePageResponse, categoryApi, CategoryDTO, productTypeApi, ProductTypeDTO, surveyApi } from '@/lib/api';
 import Link from 'next/link';
 
 // UI Components
@@ -53,7 +53,7 @@ export default function AgencyDetailPage() {
 
   // Registration tab
   const [registrationCategories, setRegistrationCategories] = useState<CategoryDTO[]>([]);
-  const [surveyAnswers, setSurveyAnswers] = useState<SurveyAnswerDTO[]>([]);
+  const [surveyAnswers, setSurveyAnswers] = useState<any[]>([]);
   const [isLoadingRegistration, setIsLoadingRegistration] = useState(false);
 
   // Approve Modal
@@ -72,6 +72,35 @@ export default function AgencyDetailPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+
+  const renderSurveyAnswers = (answers: any[]) => {
+    const grouped = answers.reduce((acc, ans) => {
+      const key = ans.question + '||' + ans.questionType;
+      if (!acc.has(key)) acc.set(key, []);
+      acc.get(key)!.push(ans);
+      return acc;
+    }, new Map<string, any[]>());
+    return Array.from(grouped.entries()).map(([key, items]) => (
+      <div key={key}>
+        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <HelpCircle size={13} />
+          {items[0].question}
+          <span style={{
+            padding: '1px 6px', borderRadius: 6, fontSize: '0.7rem', fontWeight: 500,
+            background: items[0].questionType === 'text' ? 'rgba(99,102,241,0.12)' : 'rgba(245,158,11,0.12)',
+            color: items[0].questionType === 'text' ? '#818cf8' : '#f59e0b',
+          }}>
+            {items[0].questionType}
+          </span>
+        </div>
+        {items.map(ans => (
+          <div key={ans.id} style={{ fontWeight: 500, color: 'var(--text-primary)', paddingLeft: 21, fontSize: '0.9rem' }}>
+            {ans.answer}
+          </div>
+        ))}
+      </div>
+    ));
+  };
 
   const fetchPriceHistory = async (productId: number) => {
     if (!id) return;
@@ -854,7 +883,7 @@ export default function AgencyDetailPage() {
               ) : registrationCategories.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                   {(() => {
-                    const answerMap = new Map<number, SurveyAnswerDTO[]>();
+                    const answerMap = new Map<number, any[]>();
                     surveyAnswers.forEach(ans => {
                       if (ans.categoryId) {
                         const existing = answerMap.get(ans.categoryId) || [];
@@ -899,22 +928,7 @@ export default function AgencyDetailPage() {
                               </div>
                               {catAnswers.length > 0 ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                                  {catAnswers.map(ans => (
-                                    <div key={ans.id}>
-                                      <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
-                                        <HelpCircle size={13} />
-                                        {ans.question}
-                                        <span style={{
-                                          padding: '1px 6px', borderRadius: 6, fontSize: '0.7rem', fontWeight: 500,
-                                          background: ans.questionType === 'text' ? 'rgba(99,102,241,0.12)' : 'rgba(245,158,11,0.12)',
-                                          color: ans.questionType === 'text' ? '#818cf8' : '#f59e0b',
-                                        }}>
-                                          {ans.questionType}
-                                        </span>
-                                      </div>
-                                      <div style={{ fontWeight: 500, color: 'var(--text-primary)', paddingLeft: 21, fontSize: '0.9rem' }}>{ans.answer}</div>
-                                    </div>
-                                  ))}
+                                  {renderSurveyAnswers(catAnswers)}
                                 </div>
                               ) : (
                                 <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: 0 }}>
@@ -955,22 +969,7 @@ export default function AgencyDetailPage() {
                                 </span>
                               </div>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                                {globalAnswers.map(ans => (
-                                  <div key={ans.id}>
-                                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
-                                      <HelpCircle size={13} />
-                                      {ans.question}
-                                      <span style={{
-                                        padding: '1px 6px', borderRadius: 6, fontSize: '0.7rem', fontWeight: 500,
-                                        background: ans.questionType === 'text' ? 'rgba(99,102,241,0.12)' : 'rgba(245,158,11,0.12)',
-                                        color: ans.questionType === 'text' ? '#818cf8' : '#f59e0b',
-                                      }}>
-                                        {ans.questionType}
-                                      </span>
-                                    </div>
-                                    <div style={{ fontWeight: 500, color: 'var(--text-primary)', paddingLeft: 21, fontSize: '0.9rem' }}>{ans.answer}</div>
-                                  </div>
-                                ))}
+                                {renderSurveyAnswers(globalAnswers)}
                               </div>
                             </div>
                           );

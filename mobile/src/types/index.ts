@@ -313,16 +313,23 @@ export interface CartItem {
   quantity: number;
 }
 
+export interface SurveyOption {
+  id?: number;
+  label: string;
+  value: string;
+  sortOrder: number;
+}
+
 export interface SurveyQuestion {
   id: number;
-  question: string;
-  type: 'text' | 'radio' | 'checkbox';
-  options: string;
-  active: boolean;
+  code: string;
+  title: string;
+  description?: string;
+  type: string;
+  required: boolean;
   sortOrder: number;
-  createdAt?: string;
-  globalQuestion?: boolean;
-  categoryIds?: number[];
+  status: string;
+  options: SurveyOption[];
 }
 
 export interface CustomerDTO {

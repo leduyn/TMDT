@@ -20,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -56,10 +57,10 @@ public class AgencyService {
     private AgencyCategorySelectionRepository categorySelectionRepository;
 
     @Autowired
-    private AgencyOpenedCategoryRepository openedCategoryRepository;
+    private AgencyTypeChangeHistoryRepository typeChangeHistoryRepository;
 
     @Autowired
-    private AgencyTypeChangeHistoryRepository typeChangeHistoryRepository;
+    private AgencyCategoryOpenHistoryRepository openHistoryRepository;
 
     @Autowired
     private SystemConfigRepository systemConfigRepository;
@@ -394,25 +395,97 @@ public class AgencyService {
     }
 
     public List<Long> getOpenedCategoryIds(Long agencyId) {
-        List<AgencyOpenedCategory> opened = openedCategoryRepository.findByAgencyId(agencyId);
-        if (!opened.isEmpty()) {
-            return opened.stream()
-                    .map(AgencyOpenedCategory::getCategoryId)
-                    .collect(Collectors.toList());
-        }
-        return categorySelectionRepository.findByAgencyId(agencyId).stream()
+        Set<Long> ids = categorySelectionRepository.findByAgencyId(agencyId).stream()
                 .map(AgencyCategorySelection::getCategoryId)
-                .collect(Collectors.toList());
+                .collect(Collectors.toSet());
+
+        Set<Long> expanded = new HashSet<>(ids);
+        for (Long catId : ids) {
+            expanded.addAll(getAllDescendantIds(catId));
+            expanded.addAll(getAllAncestorIds(catId));
+        }
+        return new ArrayList<>(expanded);
+    }
+
+    private List<Long> getAllDescendantIds(Long categoryId) {
+        List<Long> allIds = new ArrayList<>();
+        List<Long> currentLevel = List.of(categoryId);
+        while (!currentLevel.isEmpty()) {
+            allIds.addAll(currentLevel);
+            List<Long> nextLevel = new ArrayList<>();
+            for (Long id : currentLevel) {
+                List<Category> children = categoryRepository.findByParentId(id);
+                for (Category child : children) {
+                    nextLevel.add(child.getId());
+                }
+            }
+            currentLevel = nextLevel;
+        }
+        return allIds;
+    }
+
+    private Set<Long> getAllAncestorIds(Long categoryId) {
+        Set<Long> ancestors = new HashSet<>();
+        Long currentId = categoryId;
+        while (currentId != null) {
+            Category cat = categoryRepository.findById(currentId).orElse(null);
+            if (cat == null || cat.getParent() == null) break;
+            Long parentId = cat.getParent().getId();
+            ancestors.add(parentId);
+            currentId = parentId;
+        }
+        return ancestors;
     }
 
     @Transactional
-    public void saveOpenedCategories(Long agencyId, List<Long> categoryIds) {
-        openedCategoryRepository.deleteByAgencyId(agencyId);
+    public void saveCategoriesWithHistory(Long agencyId, String source, List<Long> categoryIds,
+                                           String performedBy, String note) {
+        Set<Long> oldIds = categorySelectionRepository.findByAgencyId(agencyId).stream()
+                .map(AgencyCategorySelection::getCategoryId)
+                .collect(Collectors.toSet());
+
+        categorySelectionRepository.deleteByAgencyId(agencyId);
+
+        Set<Long> newIds = new HashSet<>(categoryIds);
+
         for (Long catId : categoryIds) {
-            AgencyOpenedCategory oc = new AgencyOpenedCategory();
-            oc.setAgencyId(agencyId);
-            oc.setCategoryId(catId);
-            openedCategoryRepository.save(oc);
+            AgencyCategorySelection sel = new AgencyCategorySelection();
+            sel.setAgencyId(agencyId);
+            sel.setCategoryId(catId);
+            sel.setSource(source);
+            categorySelectionRepository.save(sel);
+        }
+
+        if ("OPEN".equals(source)) {
+            Set<Long> toOpen = new HashSet<>(newIds);
+            toOpen.removeAll(oldIds);
+
+            Set<Long> toClose = new HashSet<>(oldIds);
+            toClose.removeAll(newIds);
+
+            LocalDateTime now = LocalDateTime.now();
+
+            for (Long catId : toOpen) {
+                AgencyCategoryOpenHistory h = new AgencyCategoryOpenHistory();
+                h.setAgencyId(agencyId);
+                h.setCategoryId(catId);
+                h.setAction("OPEN");
+                h.setPerformedBy(performedBy);
+                h.setNote(note);
+                h.setCreatedAt(now);
+                openHistoryRepository.save(h);
+            }
+
+            for (Long catId : toClose) {
+                AgencyCategoryOpenHistory h = new AgencyCategoryOpenHistory();
+                h.setAgencyId(agencyId);
+                h.setCategoryId(catId);
+                h.setAction("CLOSE");
+                h.setPerformedBy(performedBy);
+                h.setNote(note);
+                h.setCreatedAt(now);
+                openHistoryRepository.save(h);
+            }
         }
     }
 

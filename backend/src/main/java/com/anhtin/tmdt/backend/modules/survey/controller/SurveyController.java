@@ -1,10 +1,19 @@
 package com.anhtin.tmdt.backend.modules.survey.controller;
 
 import com.anhtin.tmdt.backend.modules.common.dto.MessageResponse;
-import com.anhtin.tmdt.backend.modules.survey.dto.SurveyAnswerDTO;
+import com.anhtin.tmdt.backend.modules.survey.dto.RuntimeAnswerRequest;
+import com.anhtin.tmdt.backend.modules.survey.dto.SurveyAssignmentDTO;
+import com.anhtin.tmdt.backend.modules.survey.dto.SurveyQuestionDTO;
+import com.anhtin.tmdt.backend.modules.survey.dto.SurveyAssignmentStatsDTO;
+import com.anhtin.tmdt.backend.modules.survey.dto.SurveyReportDTO;
+import com.anhtin.tmdt.backend.modules.survey.dto.SurveyTemplateDTO;
+import com.anhtin.tmdt.backend.modules.survey.dto.SurveyAnswerInfoDTO;
 import com.anhtin.tmdt.backend.modules.survey.entity.SurveyAnswer;
+import com.anhtin.tmdt.backend.modules.survey.entity.SurveyAssignment;
+import com.anhtin.tmdt.backend.modules.survey.entity.SurveyContext;
 import com.anhtin.tmdt.backend.modules.survey.entity.SurveyQuestion;
-import com.anhtin.tmdt.backend.modules.survey.service.SurveyService;
+import com.anhtin.tmdt.backend.modules.survey.entity.SurveyTemplate;
+import com.anhtin.tmdt.backend.modules.survey.service.SurveyEngineService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -20,78 +29,204 @@ import java.util.Map;
 public class SurveyController {
 
     @Autowired
-    private SurveyService surveyService; // Trigger JDT LS recompile
+    private SurveyEngineService surveyEngineService;
+
+    // ──────────────────────────────────────────────
+    //  TARGET TYPES
+    // ──────────────────────────────────────────────
+
+    @GetMapping("/target-types")
+    public List<String> getTargetTypes() {
+        return surveyEngineService.getTargetTypes();
+    }
+
+    // ──────────────────────────────────────────────
+    //  RUNTIME ENGINE (public)
+    // ──────────────────────────────────────────────
+
+    @GetMapping("/runtime")
+    public List<SurveyQuestionDTO> getRuntimeQuestions(
+            @RequestParam String targetType,
+            @RequestParam String targetId,
+            @RequestParam(required = false) Long agencyId,
+            @RequestParam(required = false) String context) {
+        return surveyEngineService.getQuestionsForTarget(targetType, targetId, agencyId, context);
+    }
+
+    @PostMapping("/runtime/answers")
+    public ResponseEntity<?> submitRuntimeAnswers(@Valid @RequestBody RuntimeAnswerRequest request) {
+        surveyEngineService.submitAnswers(request);
+        return ResponseEntity.ok(new MessageResponse("Đã gửi câu trả lời khảo sát"));
+    }
+
+    // ──────────────────────────────────────────────
+    //  QUESTION CRUD (COMPANY)
+    // ──────────────────────────────────────────────
 
     @GetMapping("/questions")
     @PreAuthorize("hasRole('COMPANY')")
-    public List<SurveyQuestion> getAllQuestions() {
-        return surveyService.getAllQuestions();
+    public List<SurveyQuestionDTO> getAllQuestions() {
+        return surveyEngineService.getAllQuestions();
     }
 
-    @GetMapping("/questions/active")
-    public List<SurveyQuestion> getActiveQuestions(
-            @RequestParam(required = false) Long categoryId,
-            @RequestParam(required = false) String context) {
-        if (categoryId != null && context != null) {
-            return surveyService.getActiveQuestionsByCategoryAndContext(categoryId, context);
-        } else if (categoryId != null) {
-            return surveyService.getActiveQuestionsByCategory(categoryId);
-        } else if (context != null) {
-            return surveyService.getActiveQuestionsByContext(context);
-        }
-        return surveyService.getActiveQuestions();
+    @GetMapping("/questions/{id}")
+    @PreAuthorize("hasRole('COMPANY')")
+    public SurveyQuestionDTO getQuestionById(@PathVariable Long id) {
+        return surveyEngineService.getQuestionById(id);
     }
 
     @PostMapping("/questions")
     @PreAuthorize("hasRole('COMPANY')")
-    public SurveyQuestion createQuestion(@Valid @RequestBody SurveyQuestion question) {
-        return surveyService.createQuestion(question);
+    public SurveyQuestionDTO createQuestion(@Valid @RequestBody SurveyQuestion question) {
+        return surveyEngineService.createQuestion(question);
     }
 
     @PutMapping("/questions/{id}")
     @PreAuthorize("hasRole('COMPANY')")
-    public SurveyQuestion updateQuestion(@PathVariable Long id, @Valid @RequestBody SurveyQuestion question) {
-        return surveyService.updateQuestion(id, question);
+    public SurveyQuestionDTO updateQuestion(@PathVariable Long id, @Valid @RequestBody SurveyQuestion question) {
+        return surveyEngineService.updateQuestion(id, question);
     }
 
     @DeleteMapping("/questions/{id}")
     @PreAuthorize("hasRole('COMPANY')")
     public ResponseEntity<?> deleteQuestion(@PathVariable Long id) {
-        surveyService.deleteQuestion(id);
+        surveyEngineService.deleteQuestion(id);
         return ResponseEntity.ok(new MessageResponse("Đã xóa câu hỏi"));
     }
 
-    @PostMapping("/agency/{agencyId}/answers")
-    public ResponseEntity<?> submitAnswers(@PathVariable Long agencyId, @RequestBody Map<String, Object> body) {
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> answers = (List<Map<String, Object>>) body.get("answers");
-        List<SurveyAnswer> entities = answers.stream().map(a -> {
-            SurveyAnswer sa = new SurveyAnswer();
-            sa.setQuestionId(Long.valueOf(a.get("questionId").toString()));
-            sa.setAnswer((String) a.get("answer"));
-            if (a.containsKey("categoryId") && a.get("categoryId") != null) {
-                sa.setCategoryId(Long.valueOf(a.get("categoryId").toString()));
-            }
-            return sa;
-        }).toList();
-        surveyService.submitAnswers(agencyId, entities);
-        return ResponseEntity.ok(new MessageResponse("Đã gửi câu trả lời khảo sát"));
-    }
+    // ──────────────────────────────────────────────
+    //  TEMPLATE CRUD (COMPANY)
+    // ──────────────────────────────────────────────
 
-    @GetMapping("/agency/{agencyId}/answers")
-    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
-    public List<SurveyAnswerDTO> getAgencyAnswers(
-            @PathVariable Long agencyId,
-            @RequestParam(required = false) Long categoryId) {
-        if (categoryId != null) {
-            return surveyService.getAgencyAnswersByCategory(agencyId, categoryId);
-        }
-        return surveyService.getAgencyAnswers(agencyId);
-    }
-
-    @GetMapping("/answers/stats")
+    @GetMapping("/templates")
     @PreAuthorize("hasRole('COMPANY')")
-    public List<Map<String, Object>> getAnswerStats() {
-        return surveyService.getAnswerStats();
+    public List<SurveyTemplateDTO> getAllTemplates() {
+        return surveyEngineService.getAllTemplates();
+    }
+
+    @GetMapping("/templates/{id}")
+    @PreAuthorize("hasRole('COMPANY')")
+    public SurveyTemplateDTO getTemplateById(@PathVariable Long id) {
+        return surveyEngineService.getTemplateById(id);
+    }
+
+    @PostMapping("/templates")
+    @PreAuthorize("hasRole('COMPANY')")
+    public SurveyTemplateDTO createTemplate(@Valid @RequestBody SurveyTemplate template) {
+        return surveyEngineService.createTemplate(template);
+    }
+
+    @PutMapping("/templates/{id}")
+    @PreAuthorize("hasRole('COMPANY')")
+    public SurveyTemplateDTO updateTemplate(@PathVariable Long id, @Valid @RequestBody SurveyTemplate template) {
+        return surveyEngineService.updateTemplate(id, template);
+    }
+
+    @DeleteMapping("/templates/{id}")
+    @PreAuthorize("hasRole('COMPANY')")
+    public ResponseEntity<?> deleteTemplate(@PathVariable Long id) {
+        surveyEngineService.deleteTemplate(id);
+        return ResponseEntity.ok(new MessageResponse("Đã xóa template"));
+    }
+
+    // ──────────────────────────────────────────────
+    //  ASSIGNMENT CRUD (COMPANY)
+    // ──────────────────────────────────────────────
+
+    @GetMapping("/assignments")
+    @PreAuthorize("hasRole('COMPANY')")
+    public List<SurveyAssignmentDTO> getAllAssignments() {
+        return surveyEngineService.getAllAssignments();
+    }
+
+    @GetMapping("/assignments/by-target")
+    @PreAuthorize("hasRole('COMPANY')")
+    public List<SurveyAssignmentDTO> getAssignmentsByTarget(
+            @RequestParam String targetType,
+            @RequestParam String targetId) {
+        return surveyEngineService.getAssignmentsByTarget(targetType, targetId);
+    }
+
+    @PostMapping("/assignments")
+    @PreAuthorize("hasRole('COMPANY')")
+    public SurveyAssignmentDTO createAssignment(@Valid @RequestBody SurveyAssignment assignment) {
+        return surveyEngineService.createAssignment(assignment);
+    }
+
+    @PostMapping("/assignments/batch-create")
+    @PreAuthorize("hasRole('COMPANY')")
+    public List<SurveyAssignmentDTO> createAssignmentsBatch(@RequestBody Map<String, Object> body) {
+        Long templateId = Long.valueOf(body.get("templateId").toString());
+        String targetType = (String) body.get("targetType");
+        @SuppressWarnings("unchecked")
+        List<String> targetIds = (List<String>) body.get("targetIds");
+        Integer priority = body.containsKey("priority") ? Integer.valueOf(body.get("priority").toString()) : 0;
+        String contextStr = (String) body.get("context");
+        SurveyContext context = contextStr != null ? SurveyContext.valueOf(contextStr) : null;
+        return surveyEngineService.createAssignmentsBatch(templateId, targetType, targetIds, priority, context);
+    }
+
+    @DeleteMapping("/assignments/{id}")
+    @PreAuthorize("hasRole('COMPANY')")
+    public ResponseEntity<?> deleteAssignment(@PathVariable Long id) {
+        surveyEngineService.deleteAssignment(id);
+        return ResponseEntity.ok(new MessageResponse("Đã xóa assignment"));
+    }
+
+    // ──────────────────────────────────────────────
+    //  REPORTS (COMPANY/ADMIN)
+    // ──────────────────────────────────────────────
+
+    @GetMapping("/reports/summary")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
+    public List<SurveyReportDTO> getReportSummary() {
+        return surveyEngineService.getReportSummary();
+    }
+
+    @GetMapping("/reports/template/{templateId}")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
+    public SurveyReportDTO getReportByTemplate(@PathVariable Long templateId) {
+        return surveyEngineService.getReportByTemplate(templateId);
+    }
+
+    @GetMapping("/reports/assignment/{assignmentId}")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
+    public SurveyReportDTO getReportByAssignment(@PathVariable Long assignmentId) {
+        return surveyEngineService.getReportByAssignment(assignmentId);
+    }
+
+    // ──────────────────────────────────────────────
+    //  ASSIGNMENT STATS (COMPANY/ADMIN)
+    // ──────────────────────────────────────────────
+
+    @GetMapping("/stats/assignments")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
+    public List<SurveyAssignmentStatsDTO> getAllAssignmentStats() {
+        return surveyEngineService.getAllAssignmentStats();
+    }
+
+    @GetMapping("/stats/assignment/{assignmentId}")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
+    public SurveyAssignmentStatsDTO getAssignmentStats(@PathVariable Long assignmentId) {
+        return surveyEngineService.getAssignmentStats(assignmentId);
+    }
+
+    // ──────────────────────────────────────────────
+    //  ANSWERS – tra cứu (COMPANY/ADMIN)
+    // ──────────────────────────────────────────────
+
+    @GetMapping("/answers/agency/{agencyId}")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
+    public List<SurveyAnswerInfoDTO> getAnswersByAgency(@PathVariable Long agencyId) {
+        return surveyEngineService.getAnswersByAgency(agencyId);
+    }
+
+    @GetMapping("/answers/agency/{agencyId}/by-target")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
+    public List<SurveyAnswerInfoDTO> getAnswersByAgencyAndTarget(
+            @PathVariable Long agencyId,
+            @RequestParam String targetType,
+            @RequestParam String targetId) {
+        return surveyEngineService.getAnswersByAgencyAndTarget(agencyId, targetType, targetId);
     }
 }

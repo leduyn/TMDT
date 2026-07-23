@@ -10,3 +10,13 @@ export const resolveImageUrl = (url?: string) => {
   return url;
 };
 
+export const formatNumber = (n: number | string | null | undefined, decimals = 0): string => {
+  if (n === null || n === undefined) return '';
+  const num = typeof n === 'string' ? parseFloat(n) : n;
+  if (isNaN(num)) return String(n);
+  return num.toLocaleString('vi-VN', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+};
+

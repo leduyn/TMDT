@@ -36,6 +36,9 @@ public class CategoryController {
     @Autowired
     private CategoryImportService categoryImportService;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.common.service.SystemConfigService systemConfigService;
+
     @GetMapping
     public ResponseEntity<List<CategoryDTO>> getAllCategories() {
         return ResponseEntity.ok(categoryService.getAllCategories());
@@ -58,6 +61,20 @@ public class CategoryController {
     public ResponseEntity<Void> updateLevelNames(@RequestBody Map<Integer, String> levelNames) {
         categoryService.updateLevelNames(levelNames);
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * Trả về level danh mục mặc định cho màn hình mở thêm danh mục.
+     */
+    @GetMapping("/level")
+    public ResponseEntity<Integer> getCategoryLevel() {
+        String val = systemConfigService.getConfigValue("category.open.level");
+        if (val != null) {
+            try {
+                return ResponseEntity.ok(Integer.parseInt(val));
+            } catch (NumberFormatException ignored) {}
+        }
+        return ResponseEntity.ok(1);
     }
 
     /**

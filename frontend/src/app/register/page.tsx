@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { agencyApi, surveyApi, SurveyQuestionDTO } from '@/lib/api';
+import { agencyApi, surveyApi } from '@/lib/api';
 import NotificationModal from '@/components/NotificationModal';
 import { HelpCircle, Layers, Check, ChevronRight } from 'lucide-react';
 
@@ -37,8 +37,8 @@ export default function RegisterPage() {
   const [catLoading, setCatLoading] = useState(false);
 
   // Steps 2-3: survey
-  const [categoryQuestions, setCategoryQuestions] = useState<{ categoryId: number; categoryName: string; questions: SurveyQuestionDTO[] }[]>([]);
-  const [globalQuestions, setGlobalQuestions] = useState<SurveyQuestionDTO[]>([]);
+  const [categoryQuestions, setCategoryQuestions] = useState<{ categoryId: number; categoryName: string; questions: any[] }[]>([]);
+  const [globalQuestions, setGlobalQuestions] = useState<any[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [surveyLoading, setSurveyLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -140,16 +140,16 @@ export default function RegisterPage() {
       // Load category-specific questions for each selected category
       const catQs = await Promise.all(
         selectedCatIds.map(async (cid) => {
-          const qs = await surveyApi.getActiveQuestions('OK', cid);
+          const qs = await surveyApi.getRuntimeQuestions('CATEGORY', String(cid));
           const cat = categories.find(c => c.id === cid);
-          return { categoryId: cid, categoryName: cat?.name || `#${cid}`, questions: qs.filter(q => !q.globalQuestion) };
+          return { categoryId: cid, categoryName: cat?.name || `#${cid}`, questions: qs || [] };
         })
       );
       setCategoryQuestions(catQs.filter(cq => cq.questions.length > 0));
 
-      // Load global questions
-      const allActive = await surveyApi.getActiveQuestions('OK');
-      setGlobalQuestions(allActive.filter(q => q.globalQuestion));
+      // Load function-level questions
+      const funcQs = await surveyApi.getRuntimeQuestions('FUNCTION', 'REGISTER');
+      setGlobalQuestions(funcQs || []);
     } catch {
       // ignore
     } finally {
@@ -181,7 +181,16 @@ export default function RegisterPage() {
         }
       }
       if (allAnswers.length > 0) {
-        await surveyApi.submitAnswers(agencyId, allAnswers);
+        await surveyApi.submitRuntimeAnswers({
+          agencyId,
+          targetType: 'FUNCTION',
+          targetId: 'REGISTER',
+          context: 'REGISTER',
+          answers: allAnswers.map(a => ({
+            questionId: a.questionId,
+            value: a.answer,
+          })),
+        });
       }
       setModal({
         isOpen: true, title: 'Thành công',
@@ -379,19 +388,27 @@ export default function RegisterPage() {
                     <h4 style={{ margin: '0 0 12px', fontSize: '1rem', fontWeight: 600, color: 'var(--accent-light)' }}>
                       <Layers size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />{cq.categoryName}
                     </h4>
-                    {cq.questions.map(q => {
+                    {cq.questions.map((q: any) => {
                       const key = `${cq.categoryId}_${q.id}`;
+                      const qText = q.title || q.question;
+                      const qType = (q.type || '').toLowerCase();
+                      const isText = qType === 'text' || qType === 'number';
+                      const isRadio = qType === 'single_choice' || qType === 'radio';
+                      const isCheckbox = qType === 'multi_choice' || qType === 'checkbox';
+                      const qOptions = Array.isArray(q.options)
+                        ? q.options.map((o: any) => o.label || o.value || o)
+                        : (q.options || '').split('\n').filter(Boolean);
                       return (
                         <div key={q.id} style={{ marginBottom: 12 }}>
                           <label style={{ display: 'block', marginBottom: 4, fontSize: '0.9rem', fontWeight: 500 }}>
-                            {q.question}
+                            {qText}
                             <span style={{
                               marginLeft: 8, padding: '1px 6px', borderRadius: 6, fontSize: '0.7rem', fontWeight: 500,
-                              background: q.type === 'text' ? 'rgba(99,102,241,0.12)' : 'rgba(245,158,11,0.12)',
-                              color: q.type === 'text' ? '#818cf8' : '#f59e0b',
+                              background: isText ? 'rgba(99,102,241,0.12)' : 'rgba(245,158,11,0.12)',
+                              color: isText ? '#818cf8' : '#f59e0b',
                             }}>{q.type}</span>
                           </label>
-                          {q.type === 'text' ? (
+                          {isText ? (
                             <textarea
                               value={answers[key] || ''}
                               onChange={e => handleAnswerChange(key, e.target.value)}
@@ -407,17 +424,17 @@ export default function RegisterPage() {
                             />
                           ) : (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingLeft: 4 }}>
-                              {(q.options || '').split('\n').filter(Boolean).map(opt => (
+                              {qOptions.map((opt: string) => (
                                 <label key={opt} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.9rem' }}>
                                   <input
-                                    type={q.type === 'radio' ? 'radio' : 'checkbox'}
+                                    type={isRadio ? 'radio' : 'checkbox'}
                                     name={`q_${key}`}
                                     value={opt}
-                                    checked={q.type === 'radio'
+                                    checked={isRadio
                                       ? answers[key] === opt
                                       : (answers[key] || '').split(',').includes(opt)}
                                     onChange={() => {
-                                      if (q.type === 'radio') {
+                                      if (isRadio) {
                                         handleAnswerChange(key, opt);
                                       } else {
                                         const current = (answers[key] || '').split(',').filter(Boolean);
@@ -475,19 +492,27 @@ export default function RegisterPage() {
                 {globalQuestions.length === 0 ? (
                   <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 20 }}>Không có câu hỏi chung</p>
                 ) : (
-                  globalQuestions.map(q => {
+                  globalQuestions.map((q: any) => {
                     const key = `global_${q.id}`;
+                    const qText = q.title || q.question;
+                    const qType = (q.type || '').toLowerCase();
+                    const isText = qType === 'text' || qType === 'number';
+                    const isRadio = qType === 'single_choice' || qType === 'radio';
+                    const isCheckbox = qType === 'multi_choice' || qType === 'checkbox';
+                    const qOptions = Array.isArray(q.options)
+                      ? q.options.map((o: any) => o.label || o.value || o)
+                      : (q.options || '').split('\n').filter(Boolean);
                     return (
                       <div key={q.id} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 16 }}>
                         <label style={{ display: 'block', marginBottom: 8, fontSize: '0.9rem', fontWeight: 500 }}>
-                          {q.question}
+                          {qText}
                           <span style={{
                             marginLeft: 8, padding: '1px 6px', borderRadius: 6, fontSize: '0.7rem', fontWeight: 500,
-                            background: q.type === 'text' ? 'rgba(99,102,241,0.12)' : 'rgba(245,158,11,0.12)',
-                            color: q.type === 'text' ? '#818cf8' : '#f59e0b',
+                            background: isText ? 'rgba(99,102,241,0.12)' : 'rgba(245,158,11,0.12)',
+                            color: isText ? '#818cf8' : '#f59e0b',
                           }}>{q.type}</span>
                         </label>
-                        {q.type === 'text' ? (
+                        {isText ? (
                           <textarea
                             value={answers[key] || ''}
                             onChange={e => handleAnswerChange(key, e.target.value)}
@@ -503,17 +528,17 @@ export default function RegisterPage() {
                           />
                         ) : (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingLeft: 4 }}>
-                            {(q.options || '').split('\n').filter(Boolean).map(opt => (
+                            {qOptions.map((opt: string) => (
                               <label key={opt} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.9rem' }}>
                                 <input
-                                  type={q.type === 'radio' ? 'radio' : 'checkbox'}
+                                  type={isRadio ? 'radio' : 'checkbox'}
                                   name={`q_${key}`}
                                   value={opt}
-                                  checked={q.type === 'radio'
+                                  checked={isRadio
                                     ? answers[key] === opt
                                     : (answers[key] || '').split(',').includes(opt)}
                                   onChange={() => {
-                                    if (q.type === 'radio') {
+                                    if (isRadio) {
                                       handleAnswerChange(key, opt);
                                     } else {
                                       const current = (answers[key] || '').split(',').filter(Boolean);

@@ -83,7 +83,9 @@ public class WebSecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/products/search/faceted").permitAll()
                 .requestMatchers("/api/agencies/register").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/config/registration-category-level").permitAll()
-                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/survey/questions/active").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/survey/runtime").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/survey/runtime/answers").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/survey/target-types").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/guides/active").permitAll()
                 .anyRequest().authenticated()
         );

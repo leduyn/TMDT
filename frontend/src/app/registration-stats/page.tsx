@@ -6,7 +6,7 @@ import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
 import { useAuth } from '@/context/AuthContext';
 import GlassCard from '@/components/ui/GlassCard';
-import { surveyApi, SurveyAnswerDTO, agencyApi } from '@/lib/api';
+import { surveyApi, agencyApi } from '@/lib/api';
 import { BarChart, HelpCircle, Layers, X } from 'lucide-react';
 
 interface CategoryStat {
@@ -26,7 +26,7 @@ export default function RegistrationStatsPage() {
 
   // Detail modal
   const [detailCategory, setDetailCategory] = useState<CategoryStat | null>(null);
-  const [agencyDetails, setAgencyDetails] = useState<{ agency: any; answers: SurveyAnswerDTO[] }[]>([]);
+  const [agencyDetails, setAgencyDetails] = useState<{ agency: any; answers: any[] }[]>([]);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
 
   useEffect(() => {
@@ -66,10 +66,10 @@ export default function RegistrationStatsPage() {
       const withAnswers = await Promise.all(
         agencies.map(async (a: any) => {
           try {
-            const answers = await surveyApi.getAgencyAnswers(a.id, stat.categoryId);
+            const answers = await surveyApi.getAgencyAnswersByTarget(a.id, 'CATEGORY', String(stat.categoryId));
             return { agency: a, answers };
           } catch {
-            return { agency: a, answers: [] as SurveyAnswerDTO[] };
+            return { agency: a, answers: [] as any[] };
           }
         })
       );

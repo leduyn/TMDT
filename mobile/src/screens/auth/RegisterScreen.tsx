@@ -35,6 +35,9 @@ export function RegisterScreen({ navigation }: any) {
   const [categoryAnswersCache, setCategoryAnswersCache] =
     useState<Record<number, { answers: Record<number, string>; checkbox: Record<number, string[]> }>>({});
 
+  const [registerQuestions, setRegisterQuestions] = useState<SurveyQuestion[]>([]);
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+
   useEffect(() => {
     if (step === 'form' && categories.length === 0) {
       fetchCategories();
@@ -92,14 +95,18 @@ export function RegisterScreen({ navigation }: any) {
       return;
     }
 
-    setModalCategory(category);
-    setModalVisible(true);
     setModalLoading(true);
     try {
-      const questions = await registerApi.getSurveyQuestionsByCategory(category.id);
-      setModalQuestions(questions || []);
+      const questions = await registerApi.getSurveyRuntimeQuestions('CATEGORY', String(category.id), 'REGISTER');
+      if (questions && questions.length > 0) {
+        setModalCategory(category);
+        setModalQuestions(questions);
+        setModalVisible(true);
+      } else {
+        setSelectedCategoryIds(prev => [...prev, category.id]);
+      }
     } catch {
-      setModalQuestions([]);
+      setSelectedCategoryIds(prev => [...prev, category.id]);
     } finally {
       setModalLoading(false);
     }
@@ -120,12 +127,10 @@ export function RegisterScreen({ navigation }: any) {
     setModalQuestions([]);
   };
 
-  const handleSubmit = async () => {
-    if (selectedCategoryIds.length === 0) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ít nhất một danh mục');
-      return;
-    }
-
+  const executeRegistration = async (
+    regAnswers: Record<number, string>,
+    regCheckbox: Record<number, string[]>,
+  ) => {
     setStep('submitting');
     setLoading(true);
     try {
@@ -150,19 +155,33 @@ export function RegisterScreen({ navigation }: any) {
         if (selectedCategoryIds.length > 0) {
           promises.push(registerApi.saveAgencyCategories(res.agencyId, selectedCategoryIds));
         }
-        const allAnswers: { questionId: number; answer: string; categoryId: number }[] = [];
         for (const catId of selectedCategoryIds) {
           const cached = categoryAnswersCache[catId];
           if (!cached) continue;
+          const catAnswers: { questionId: number; answer: string }[] = [];
           for (const [qId, answer] of Object.entries(cached.answers)) {
-            allAnswers.push({ questionId: Number(qId), answer, categoryId: catId });
+            catAnswers.push({ questionId: Number(qId), answer });
           }
           for (const [qId, checkedItems] of Object.entries(cached.checkbox)) {
-            allAnswers.push({ questionId: Number(qId), answer: checkedItems.join(', '), categoryId: catId });
+            for (const item of checkedItems) {
+              catAnswers.push({ questionId: Number(qId), answer: item });
+            }
+          }
+          if (catAnswers.length > 0) {
+            promises.push(registerApi.submitSurveyAnswers(res.agencyId, 'CATEGORY', String(catId), catAnswers, 'REGISTER'));
           }
         }
-        if (allAnswers.length > 0) {
-          promises.push(registerApi.submitSurveyAnswers(res.agencyId, allAnswers));
+        const allRegAnswers: { questionId: number; answer: string }[] = [];
+        for (const [qId, answer] of Object.entries(regAnswers)) {
+          allRegAnswers.push({ questionId: Number(qId), answer });
+        }
+        for (const [qId, checkedItems] of Object.entries(regCheckbox)) {
+          for (const item of checkedItems) {
+            allRegAnswers.push({ questionId: Number(qId), answer: item });
+          }
+        }
+        if (allRegAnswers.length > 0) {
+          promises.push(registerApi.submitSurveyAnswers(res.agencyId, 'FUNCTION', 'REGISTER', allRegAnswers, 'REGISTER'));
         }
         await Promise.all(promises);
         await AsyncStorage.multiRemove(['token', 'agencyId']);
@@ -176,6 +195,39 @@ export function RegisterScreen({ navigation }: any) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async () => {
+    if (selectedCategoryIds.length === 0) {
+      Alert.alert('Lỗi', 'Vui lòng chọn ít nhất một danh mục');
+      return;
+    }
+    try {
+      const questions = await registerApi.getSurveyRuntimeQuestions('FUNCTION', 'REGISTER');
+      if (questions && questions.length > 0) {
+        setRegisterQuestions(questions);
+        setShowRegisterModal(true);
+        return;
+      }
+    } catch {
+      // proceed without register survey
+    }
+    await executeRegistration({}, {});
+  };
+
+  const handleRegisterSurveySave = (
+    answers: Record<number, string>,
+    checkbox: Record<number, string[]>,
+  ) => {
+    setShowRegisterModal(false);
+    setRegisterQuestions([]);
+    executeRegistration(answers, checkbox);
+  };
+
+  const handleRegisterSurveyClose = () => {
+    setShowRegisterModal(false);
+    setRegisterQuestions([]);
+    executeRegistration({}, {});
   };
 
   const renderForm = () => (
@@ -292,6 +344,16 @@ export function RegisterScreen({ navigation }: any) {
             setModalCategory(null);
             setModalQuestions([]);
           }}
+        />
+
+        <SurveyModal
+          visible={showRegisterModal}
+          categoryName="Khảo sát đăng ký"
+          questions={registerQuestions}
+          initialAnswers={{}}
+          initialCheckboxAnswers={{}}
+          onSave={handleRegisterSurveySave}
+          onClose={handleRegisterSurveyClose}
         />
 
         {modalLoading && (

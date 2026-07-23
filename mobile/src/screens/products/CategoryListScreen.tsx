@@ -48,7 +48,7 @@ export function CategoryListScreen({ navigation, route }: any) {
     if (route?.params?.initialTab === 'brand') {
       setSidebarTab('brand');
     }
-  }, []));
+  }, [loadCategories, loadBrands, route?.params?.initialTab]));
 
   useEffect(() => {
     if (activeCategory && sidebarTab === 'category') {
@@ -71,7 +71,7 @@ export function CategoryListScreen({ navigation, route }: any) {
     }
   }, [agencyId]);
 
-  const loadCategories = async () => {
+  const loadCategories = useCallback(async () => {
     try {
       const data = userRole === 'AGENCY' && agencyId
         ? await categoryApi.getForAgency(agencyId)
@@ -86,7 +86,7 @@ export function CategoryListScreen({ navigation, route }: any) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [userRole, agencyId]);
 
   const loadSubCategories = async (catId: number) => {
     setSubLoading(true);
@@ -137,7 +137,7 @@ export function CategoryListScreen({ navigation, route }: any) {
     }
   };
 
-  const loadBrands = async () => {
+  const loadBrands = useCallback(async () => {
     try {
       const data = await brandApi.getAll();
       setBrands(data);
@@ -147,7 +147,7 @@ export function CategoryListScreen({ navigation, route }: any) {
     } catch (err) {
       console.log('Error loading brands:', err);
     }
-  };
+  }, []);
 
   const loadBrandProducts = async (brandId: number) => {
     setBrandProductsLoading(true);

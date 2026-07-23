@@ -10,5 +10,6 @@ import java.util.List;
 public interface AgencyCategorySelectionRepository extends JpaRepository<AgencyCategorySelection, Long> {
     List<AgencyCategorySelection> findByAgencyId(Long agencyId);
     List<AgencyCategorySelection> findByCategoryId(Long categoryId);
+    List<AgencyCategorySelection> findByAgencyIdAndSource(Long agencyId, String source);
     void deleteByAgencyId(Long agencyId);
 }

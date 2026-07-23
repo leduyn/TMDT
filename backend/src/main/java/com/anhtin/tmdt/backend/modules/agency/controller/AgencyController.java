@@ -1,8 +1,6 @@
 package com.anhtin.tmdt.backend.modules.agency.controller;
 
 import com.anhtin.tmdt.backend.modules.agency.dto.*;
-import com.anhtin.tmdt.backend.modules.agency.entity.AgencyCategorySelection;
-import com.anhtin.tmdt.backend.modules.agency.repository.AgencyCategorySelectionRepository;
 import com.anhtin.tmdt.backend.modules.agency.service.AgencyService;
 import com.anhtin.tmdt.backend.modules.common.dto.CategoryDTO;
 import com.anhtin.tmdt.backend.modules.common.dto.MessageResponse;
@@ -12,6 +10,7 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -28,9 +27,6 @@ public class AgencyController {
 
     @Autowired
     private PriceListService priceListService;
-
-    @Autowired
-    private AgencyCategorySelectionRepository categorySelectionRepository;
 
     @GetMapping
     @PreAuthorize("hasRole('COMPANY')")
@@ -134,18 +130,22 @@ public class AgencyController {
     }
 
     @PutMapping("/{id}/categories")
+    @Transactional
     public ResponseEntity<?> saveAgencyCategories(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         String source = (String) body.getOrDefault("source", "MANUAL");
-        categorySelectionRepository.deleteByAgencyId(id);
         @SuppressWarnings("unchecked")
         List<Integer> categoryIds = (List<Integer>) body.get("categoryIds");
-        categoryIds.forEach(catId -> {
-            AgencyCategorySelection sel = new AgencyCategorySelection();
-            sel.setAgencyId(id);
-            sel.setCategoryId(Long.valueOf(catId));
-            sel.setSource(source);
-            categorySelectionRepository.save(sel);
-        });
+        List<Long> longIds = categoryIds.stream().map(Integer::longValue).collect(Collectors.toList());
+        String note = (String) body.get("note");
+
+        String performedBy = "AGENCY";
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        if (auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_COMPANY"))) {
+            performedBy = "USER";
+        }
+
+        agencyService.saveCategoriesWithHistory(id, source, longIds, performedBy, note);
         return ResponseEntity.ok(new MessageResponse("Đã lưu danh mục"));
     }
 

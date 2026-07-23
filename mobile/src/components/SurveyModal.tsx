@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   Modal, ScrollView, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import type { SurveyQuestion } from '../types';
+import { formatNumber } from '../utils';
 
 interface SurveyModalProps {
   visible: boolean;
@@ -15,6 +16,22 @@ interface SurveyModalProps {
   onClose: () => void;
 }
 
+function getQuestionType(q: SurveyQuestion): string {
+  const t = q.type || '';
+  if (t === 'SINGLE_CHOICE') return 'radio';
+  if (t === 'MULTI_CHOICE') return 'checkbox';
+  if (t === 'TEXT') return 'text';
+  if (t === 'NUMBER') return 'number';
+  return 'text';
+}
+
+function getRadioValue(entry: string): string {
+  try { const p = JSON.parse(entry); return p.value || entry; } catch { return entry; }
+}
+function getRadioOptionId(entry: string): number | undefined {
+  try { const p = JSON.parse(entry); return p.optionId; } catch { return undefined; }
+}
+
 export function SurveyModal({
   visible, categoryName, questions,
   initialAnswers, initialCheckboxAnswers,
@@ -23,13 +40,27 @@ export function SurveyModal({
   const [answers, setAnswers] = useState<Record<number, string>>(initialAnswers);
   const [checkboxAnswers, setCheckboxAnswers] = useState<Record<number, string[]>>(initialCheckboxAnswers);
 
+  const numberDisplayValue = (qId: number): string => {
+    const raw = answers[qId];
+    if (!raw) return '';
+    const num = parseInt(raw, 10);
+    if (isNaN(num)) return raw;
+    return formatNumber(num);
+  };
+
+  const handleNumberChange = (qId: number, text: string) => {
+    const digits = text.replace(/[^0-9]/g, '');
+    setAnswers(prev => ({ ...prev, [qId]: digits }));
+  };
+
   React.useEffect(() => {
     setAnswers(initialAnswers);
     setCheckboxAnswers(initialCheckboxAnswers);
   }, [initialAnswers, initialCheckboxAnswers, visible]);
 
   const canSave = questions.every(q => {
-    if (q.type === 'checkbox') {
+    const qType = getQuestionType(q);
+    if (qType === 'checkbox') {
       return (checkboxAnswers[q.id] || []).length > 0;
     }
     return (answers[q.id] || '').trim() !== '';
@@ -59,85 +90,99 @@ export function SurveyModal({
             {questions.length === 0 ? (
               <Text style={styles.empty}>Không có câu hỏi khảo sát</Text>
             ) : (
-              questions.map((q, idx) => (
-                <View key={q.id} style={styles.card}>
-                  <Text style={styles.question}>
-                    {idx + 1}. {q.question}
-                    {q.globalQuestion ? (
-                      <Text style={styles.globalBadge}> (Chung)</Text>
-                    ) : null}
-                  </Text>
+              questions.map((q, idx) => {
+                const qType = getQuestionType(q);
+                return (
+                  <View key={q.id} style={styles.card}>
+                    <Text style={styles.question}>
+                      {idx + 1}. {q.title}
+                      {q.required ? <Text style={styles.requiredBadge}> *</Text> : null}
+                    </Text>
 
-                  {q.type === 'text' && (
-                    <TextInput
-                      style={[styles.input, { minHeight: 60, textAlignVertical: 'top' }]}
-                      value={answers[q.id] || ''}
-                      onChangeText={v => setAnswers(prev => ({ ...prev, [q.id]: v }))}
-                      placeholder="Nhập câu trả lời..."
-                      multiline
-                    />
-                  )}
+                    {qType === 'text' && (
+                      <TextInput
+                        style={[styles.input, { minHeight: 60, textAlignVertical: 'top' }]}
+                        value={answers[q.id] || ''}
+                        onChangeText={v => setAnswers(prev => ({ ...prev, [q.id]: v }))}
+                        placeholder="Nhập câu trả lời..."
+                        multiline
+                      />
+                    )}
 
-                  {q.type === 'radio' && (
-                    <View style={{ marginTop: 8 }}>
-                      {(q.options || '').split('\n').filter(Boolean).map((opt, oi) => (
-                        <TouchableOpacity
-                          key={oi}
-                          style={[
-                            styles.optionRow,
-                            answers[q.id] === opt && styles.optionRowSelected,
-                          ]}
-                          onPress={() => setAnswers(prev => ({ ...prev, [q.id]: opt }))}
-                        >
-                          <View style={[
-                            styles.radio,
-                            answers[q.id] === opt && styles.radioChecked,
-                          ]}>
-                            {answers[q.id] === opt && <View style={styles.radioDot} />}
-                          </View>
-                          <Text style={styles.optionLabel}>{opt}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  )}
+                    {qType === 'number' && (
+                      <TextInput
+                        style={styles.input}
+                        value={numberDisplayValue(q.id) || ''}
+                        onChangeText={v => handleNumberChange(q.id, v)}
+                        placeholder="Nhập số..."
+                        keyboardType="numeric"
+                      />
+                    )}
 
-                  {q.type === 'checkbox' && (
-                    <View style={{ marginTop: 8 }}>
-                      {(q.options || '').split('\n').filter(Boolean).map((opt, oi) => {
-                        const checked = (checkboxAnswers[q.id] || []).includes(opt);
-                        return (
-                          <TouchableOpacity
-                            key={oi}
-                            style={[
-                              styles.optionRow,
-                              checked && styles.optionRowSelected,
-                            ]}
-                            onPress={() => {
-                              setCheckboxAnswers(prev => {
-                                const current = prev[q.id] || [];
-                                return {
-                                  ...prev,
-                                  [q.id]: current.includes(opt)
-                                    ? current.filter(c => c !== opt)
-                                    : [...current, opt],
-                                };
-                              });
-                            }}
-                          >
-                            <View style={[
-                              styles.checkbox,
-                              checked && styles.checkboxChecked,
-                            ]}>
-                              {checked && <Text style={styles.checkmark}>✓</Text>}
-                            </View>
-                            <Text style={styles.optionLabel}>{opt}</Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  )}
-                </View>
-              ))
+                    {qType === 'radio' && (
+                      <View style={{ marginTop: 8 }}>
+                        {(q.options || []).map((opt, oi) => {
+                          const selected = answers[q.id] && getRadioValue(answers[q.id]) === opt.value;
+                          return (
+                            <TouchableOpacity
+                              key={oi}
+                              style={[styles.optionRow, selected && styles.optionRowSelected]}
+                              onPress={() => setAnswers(prev => ({
+                                ...prev,
+                                [q.id]: JSON.stringify({ value: opt.value, optionId: opt.id }),
+                              }))}
+                            >
+                              <View style={[styles.radio, selected && styles.radioChecked]}>
+                                {selected && <View style={styles.radioDot} />}
+                              </View>
+                              <Text style={styles.optionLabel}>{opt.label}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+
+                    {qType === 'checkbox' && (
+                      <View style={{ marginTop: 8 }}>
+                        {(q.options || []).map((opt, oi) => {
+                          const checked = (checkboxAnswers[q.id] || []).some(e => {
+                            try { return JSON.parse(e).value === opt.value; } catch { return e === opt.value; }
+                          });
+                          return (
+                            <TouchableOpacity
+                              key={oi}
+                              style={[
+                                styles.optionRow,
+                                checked && styles.optionRowSelected,
+                              ]}
+                              onPress={() => {
+                                setCheckboxAnswers(prev => {
+                                  const current = prev[q.id] || [];
+                                  const entry = JSON.stringify({ value: opt.value, optionId: opt.id });
+                                  return {
+                                    ...prev,
+                                    [q.id]: current.includes(entry)
+                                      ? current.filter(c => c !== entry)
+                                      : [...current, entry],
+                                  };
+                                });
+                              }}
+                            >
+                              <View style={[
+                                styles.checkbox,
+                                checked && styles.checkboxChecked,
+                              ]}>
+                                {checked && <Text style={styles.checkmark}>✓</Text>}
+                              </View>
+                              <Text style={styles.optionLabel}>{opt.label}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                );
+              })
             )}
           </ScrollView>
 
@@ -227,10 +272,10 @@ const styles = StyleSheet.create({
     color: '#1f2937',
     marginBottom: 8,
   },
-  globalBadge: {
-    fontSize: 12,
-    color: '#6366f1',
-    fontWeight: '500',
+  requiredBadge: {
+    fontSize: 15,
+    color: '#ef4444',
+    fontWeight: '700',
   },
   input: {
     borderWidth: 1,

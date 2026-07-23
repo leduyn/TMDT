@@ -27,7 +27,7 @@ export const agencyApi = {
   saveOpenedCategories: (id: number, categoryIds: number[]) =>
     fetchJSON<{ message: string }>(`/api/agencies/${id}/categories`, {
       method: 'PUT',
-      body: JSON.stringify({ categoryIds, source: 'MANUAL' }),
+      body: JSON.stringify({ categoryIds, source: 'OPEN' }),
     }),
   update: async (id: number, data: Partial<{ name: string; phone: string; avatarUrl: string }>) => {
     const token = await AsyncStorage.getItem('token');

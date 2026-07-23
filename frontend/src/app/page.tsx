@@ -75,19 +75,19 @@ export default function HomePage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20 }}>
             {[
               {
-                icon: '🏢', title: 'Dành cho Công ty',
-                desc: 'Quản lý Khách hàng, cấu hình hoa hồng linh hoạt, theo dõi doanh thu và xếp hạng Khách hàng hàng tháng.',
+                icon: '🏢', title: 'Quản lý Dữ liệu Gốc',
+                desc: 'Quản lý Khách hàng, Quản lý sản phẩm, Tồn kho,  cấu hình hoa hồng linh hoạt, theo dõi doanh thu và xếp hạng Khách hàng hàng tháng.',
                 gradient: 'linear-gradient(135deg, rgba(99,102,241,0.15), rgba(99,102,241,0.05))',
                 border: 'rgba(99,102,241,0.3)',
               },
               {
-                icon: '🏪', title: 'Dành cho Khách hàng',
-                desc: 'Bán sản phẩm của công ty qua mô hình Dropship hoặc đăng bán sản phẩm riêng trên Marketplace.',
+                icon: '🏪', title: 'Quản lý App TAFITCO',
+                desc: 'Quản lý đơn hàng, thông tin vận chuyển, theo dõi đơn hàng, cấu hình hoa hồng linh hoạt, theo dõi doanh thu và xếp hạng Khách hàng hàng tháng.',
                 gradient: 'linear-gradient(135deg, rgba(139,92,246,0.15), rgba(139,92,246,0.05))',
                 border: 'rgba(139,92,246,0.3)',
               },
               {
-                icon: '👤', title: 'Dành cho Người mua',
+                icon: '👤', title: 'Quản lý VINAGO',
                 desc: 'Mua sắm đa dạng sản phẩm, tích lũy điểm thưởng, nhận ưu đãi và theo dõi đơn hàng dễ dàng.',
                 gradient: 'linear-gradient(135deg, rgba(16,185,129,0.15), rgba(16,185,129,0.05))',
                 border: 'rgba(16,185,129,0.3)',

@@ -69,7 +69,7 @@ export function HomeScreen({ navigation }: any) {
 
   return (
     <SafeScreen style={styles.container} statusBar={{ barStyle: 'light-content', backgroundColor: Colors.primary }}>
-      
+
       {/* Header Bar */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
@@ -83,7 +83,7 @@ export function HomeScreen({ navigation }: any) {
             <Ionicons name="notifications-outline" size={24} color={Colors.white} />
             <View style={styles.notiBadge} />
           </TouchableOpacity>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.avatarContainer}
             onPress={() => navigation.navigate('Profile')}
           >
@@ -133,7 +133,7 @@ export function HomeScreen({ navigation }: any) {
             </View>
             <Text style={styles.heroTitle}>Gói Giải Pháp Agency{'\n'}Tiết Kiệm Đến 30%</Text>
             <Text style={styles.heroSub}>Tối ưu hóa nguồn hàng cho các đại lý Platinum với chiết khấu độc quyền.</Text>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.heroBtn}
               onPress={() => navigation.navigate('Promotions')}
             >
@@ -145,9 +145,9 @@ export function HomeScreen({ navigation }: any) {
         {/* Bento Grid Section */}
         <View style={styles.bentoSection}>
           {/* Bento Item 1: New Products (Colspan 2) */}
-          <TouchableOpacity 
+          <TouchableOpacity
             style={[styles.bentoCard, styles.bentoCardLarge]}
-            onPress={() => navigation.navigate('CategoryList')}
+            onPress={() => navigation.navigate('Categories')}
           >
             <View>
               <Text style={styles.bentoTitle}>Sản phẩm mới</Text>
@@ -156,10 +156,10 @@ export function HomeScreen({ navigation }: any) {
             <View style={styles.stackedImagesContainer}>
               <View style={styles.stackedImages}>
                 {bentoNewImages.map((img, idx) => (
-                  <Image 
-                    key={idx} 
-                    source={{ uri: img }} 
-                    style={[styles.stackedAvatar, { left: idx * 24 }]} 
+                  <Image
+                    key={idx}
+                    source={{ uri: img }}
+                    style={[styles.stackedAvatar, { left: idx * 24 }]}
                   />
                 ))}
                 <View style={[styles.stackedAvatar, styles.stackedAvatarMore, { left: bentoNewImages.length * 24 }]}>
@@ -171,7 +171,7 @@ export function HomeScreen({ navigation }: any) {
 
           <View style={styles.bentoRow}>
             {/* Bento Item 2: Best Selling (Orange Accent) */}
-            <TouchableOpacity 
+            <TouchableOpacity
               style={[styles.bentoCardMini, { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' }]}
               onPress={() => navigation.navigate('ProductList', { tag: 'best-selling' })}
             >
@@ -180,9 +180,9 @@ export function HomeScreen({ navigation }: any) {
             </TouchableOpacity>
 
             {/* Bento Item 3: Brands (Blue Accent) */}
-            <TouchableOpacity 
+            <TouchableOpacity
               style={[styles.bentoCardMini, { backgroundColor: '#E0F2FE', borderColor: '#0284C7' }]}
-              onPress={() => navigation.navigate('CategoryList', { initialTab: 'brand' })}
+              onPress={() => navigation.navigate('Categories', { initialTab: 'brand' })}
             >
               <Ionicons name="ribbon-outline" size={32} color="#0284C7" />
               <Text style={[styles.bentoMiniTitle, { color: '#0369A1' }]}>Thương hiệu</Text>
@@ -196,9 +196,9 @@ export function HomeScreen({ navigation }: any) {
             <Text style={styles.sectionTitle}>Gợi ý dành cho bạn</Text>
             <Text style={styles.sectionSubtitle}>Sản phẩm được tối ưu dựa trên lịch sử nhập hàng</Text>
           </View>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.seeAllBtn}
-            onPress={() => navigation.navigate('CategoryList')}
+            onPress={() => navigation.navigate('Categories')}
           >
             <Text style={styles.seeAllText}>Xem tất cả</Text>
             <Ionicons name="arrow-forward-outline" size={14} color={Colors.primary} />
@@ -217,8 +217,8 @@ export function HomeScreen({ navigation }: any) {
               const isOutOfStock = p.stockQuantity === 0;
 
               return (
-                <TouchableOpacity 
-                  key={p.id} 
+                <TouchableOpacity
+                  key={p.id}
                   style={styles.prodCard}
                   onPress={() => navigation.navigate('ProductDetail', { productId: p.id })}
                 >
@@ -234,7 +234,7 @@ export function HomeScreen({ navigation }: any) {
                       </View>
                     )}
                     {!isContactPrice && (
-                      <TouchableOpacity 
+                      <TouchableOpacity
                         style={styles.addCartFloating}
                         onPress={() => handleAddToCart(p)}
                         disabled={isOutOfStock}
@@ -252,7 +252,7 @@ export function HomeScreen({ navigation }: any) {
                         <Text style={styles.prodOldPrice}>{oldPrice.toLocaleString('vi-VN')}đ</Text>
                       )}
                     </View>
-                    
+
                     <View style={styles.prodFooter}>
                       <Text style={[styles.stockText, isOutOfStock && styles.outOfStockText]}>
                         <Ionicons name={isOutOfStock ? "close-circle-outline" : "cube-outline"} size={11} />
@@ -355,9 +355,9 @@ export function HomeScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: { 
-    flex: 1, 
-    backgroundColor: Colors.background 
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background
   },
   header: {
     flexDirection: 'row',

@@ -38,10 +38,8 @@ export const registerApi = {
     fetchJSON<number>('/api/config/registration-category-level'),
   getCategoriesByLevel: (level: number) =>
     fetchJSON<CategoryDTO[]>('/api/categories/level/' + level),
-  getActiveSurveyQuestions: () =>
-    fetchJSON<SurveyQuestion[]>('/api/survey/questions/active'),
-  getSurveyQuestionsByCategory: (categoryId: number) =>
-    fetchJSON<SurveyQuestion[]>('/api/survey/questions/active?categoryId=' + categoryId),
+  getSurveyRuntimeQuestions: (targetType: string, targetId: string, context?: string) =>
+    fetchJSON<SurveyQuestion[]>(`/api/survey/runtime?targetType=${targetType}&targetId=${targetId}${context ? '&context=' + context : ''}`),
   registerAgency: (data: AgencyRegisterRequest) =>
     fetchJSON<JwtResponse>('/api/auth/agency/signup', {
       method: 'POST',
@@ -52,9 +50,23 @@ export const registerApi = {
       method: 'PUT',
       body: JSON.stringify({ categoryIds, source: 'REGISTRATION' }),
     }),
-  submitSurveyAnswers: (agencyId: number, answers: { questionId: number; answer: string }[]) =>
-    fetchJSON<{ message: string }>('/api/survey/agency/' + agencyId + '/answers', {
+  submitSurveyAnswers: (agencyId: number, targetType: string, targetId: string, answers: { questionId: number; answer: string }[], context?: string) =>
+    fetchJSON<{ message: string }>('/api/survey/runtime/answers', {
       method: 'POST',
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({
+        agencyId,
+        targetType,
+        targetId,
+        context: context || undefined,
+        answers: answers.map(a => {
+          try {
+            const parsed = JSON.parse(a.answer);
+            if (parsed && parsed.optionId) {
+              return { questionId: a.questionId, value: parsed.value || '', optionId: parsed.optionId };
+            }
+          } catch {}
+          return { questionId: a.questionId, value: a.answer };
+        }),
+      }),
     }),
 };
