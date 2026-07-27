@@ -17,10 +17,10 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
-    show-sql: true
+    show-sql: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
         dialect: org.hibernate.dialect.PostgreSQLDialect
   flyway:
     enabled: false
@@ -38,5 +38,7 @@ file:
   upload-dir: uploads
 
 app:
+  geojson:
+    file: export.geojson
   credit:
     overdue-interest-rate: 0.0004   # 0.04%/ngày

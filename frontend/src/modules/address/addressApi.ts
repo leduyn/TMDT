@@ -126,13 +126,29 @@ export interface SyncHistoryDTO {
   triggeredBy?: string;
 }
 
+export interface UnifiedSuggestionDTO {
+  id?: number;
+  fullAddress: string;
+  streetAddress?: string | null;
+  wardName?: string | null;
+  wardCode?: number | null;
+  districtName?: string | null;
+  districtCode?: number | null;
+  provinceName?: string | null;
+  provinceCode?: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  name?: string | null;
+  source: 'address' | 'geojson';
+}
+
 export interface LegacyMappingDTO {
-  id: number;
-  code: number;
-  name: string;
+  legacyWardCode: number;
+  legacyWardName: string;
+  currentWardCode: number | null;
+  currentWardName: string | null;
   districtName: string;
   provinceName: string;
-  provinceCode: number;
 }
 
 export const addressApi = {
@@ -173,6 +189,12 @@ export const addressApi = {
   },
 
   // --- Master Address APIs ---
+
+  suggestAll: (q: string, limit?: number) => {
+    const qs = new URLSearchParams({ q });
+    if (limit) qs.set('limit', String(limit));
+    return fetchJSON<UnifiedSuggestionDTO[]>(`/api/address/suggest-all?${qs}`);
+  },
 
   suggestAddresses: (q?: string, provinceCode?: number, wardCode?: number) => {
     const qs = new URLSearchParams();

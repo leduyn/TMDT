@@ -2,9 +2,11 @@ package com.anhtin.tmdt.backend.modules.region.controller;
 
 import com.anhtin.tmdt.backend.modules.region.dto.*;
 import com.anhtin.tmdt.backend.modules.region.service.AddressService;
+import com.anhtin.tmdt.backend.modules.region.service.GeoJsonSuggestionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @RestController
@@ -62,6 +64,54 @@ public class AddressController {
 
     @Autowired
     private com.anhtin.tmdt.backend.modules.region.service.MasterAddressService masterAddressService;
+
+    @Autowired
+    private GeoJsonSuggestionService geoJsonSuggestionService;
+
+    @GetMapping("/suggest-all")
+    public List<UnifiedSuggestionDTO> suggestAll(
+            @RequestParam String q,
+            @RequestParam(defaultValue = "15") int limit) {
+        List<UnifiedSuggestionDTO> results = new ArrayList<>();
+
+        // 1. Search from addresses table
+        List<AddressDTO> addressResults = masterAddressService.suggestAddresses(q, null, null);
+        for (AddressDTO a : addressResults) {
+            UnifiedSuggestionDTO dto = new UnifiedSuggestionDTO();
+            dto.setId(a.getId());
+            dto.setFullAddress(a.getFullAddress());
+            dto.setStreetAddress(a.getStreetAddress());
+            dto.setWardName(a.getWardName());
+            dto.setWardCode(a.getWardCode());
+            dto.setDistrictName(a.getDistrictName());
+            dto.setDistrictCode(a.getDistrictCode());
+            dto.setProvinceName(a.getProvinceName());
+            dto.setProvinceCode(a.getProvinceCode());
+            dto.setLatitude(a.getLatitude());
+            dto.setLongitude(a.getLongitude());
+            dto.setSource("address");
+            results.add(dto);
+        }
+
+        // 2. Search from GeoJSON
+        int remaining = limit - results.size();
+        if (remaining > 0) {
+            List<GeoJsonSuggestionDTO> geoResults = geoJsonSuggestionService.suggest(q, remaining);
+            for (GeoJsonSuggestionDTO g : geoResults) {
+                UnifiedSuggestionDTO dto = new UnifiedSuggestionDTO();
+                dto.setFullAddress(g.getFullAddress());
+                dto.setStreetAddress(g.getStreetAddress());
+                dto.setLatitude(g.getLatitude());
+                dto.setLongitude(g.getLongitude());
+                dto.setName(g.getName());
+                dto.setProvinceName(g.getCity());
+                dto.setSource("geojson");
+                results.add(dto);
+            }
+        }
+
+        return results;
+    }
 
     @GetMapping("/suggestions")
     public List<AddressDTO> suggestAddresses(

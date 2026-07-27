@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { addressApi, AddressConvertResponse, CandidateLegacyWard, EntityAddressMappingRequest } from './addressApi';
 import { customerApi, CustomerDTO } from '@/modules/customer/customerApi';
 import { agencyApi, AgencyDTO } from '@/modules/agency/agencyApi';
-import { ArrowLeftRight, Loader2, CheckCircle, XCircle, ChevronDown, Save, Building2, Users } from 'lucide-react';
+import { ArrowLeftRight, Loader2, CheckCircle, XCircle, ChevronDown, Save, Building2, Users, Search, MapPin } from 'lucide-react';
 
 export default function AddressConvertTool() {
   const [inputAddress, setInputAddress] = useState('');
@@ -13,6 +13,11 @@ export default function AddressConvertTool() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [selectedLegacyWard, setSelectedLegacyWard] = useState<CandidateLegacyWard | null>(null);
+
+  // Search suggestions state
+  const [suggestions, setSuggestions] = useState<import('./addressApi').UnifiedSuggestionDTO[]>([]);
+  const [searchingSuggestions, setSearchingSuggestions] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   // Simple save state (no entity mapping)
   const [savingAddress, setSavingAddress] = useState(false);
@@ -30,6 +35,53 @@ export default function AddressConvertTool() {
     }
     return street || input;
   };
+
+  const handleSearchSuggestions = async () => {
+    const q = inputAddress.trim();
+    if (!q) return;
+    setSearchingSuggestions(true);
+    setShowSuggestions(true);
+    try {
+      const results = await addressApi.suggestAll(q);
+      setSuggestions(results);
+    } catch {
+      setSuggestions([]);
+    } finally {
+      setSearchingSuggestions(false);
+    }
+  };
+
+  const handleSelectSuggestion = (s: import('./addressApi').UnifiedSuggestionDTO) => {
+    setShowSuggestions(false);
+    // Fill the input with the selected address
+    setInputAddress(s.fullAddress);
+    // If it has direct conversion result, skip convert and go straight to save
+    setResult({
+      originalAddress: s.fullAddress,
+      convertedAddress: s.fullAddress,
+      success: true,
+      message: '',
+      targetProvince: s.provinceName || null,
+      targetDistrict: s.districtName || null,
+      targetWard: s.wardName || null,
+      targetProvinceCode: s.provinceCode || null,
+      targetDistrictCode: s.districtCode || null,
+      targetWardCode: s.wardCode || null,
+      originalProvince: null,
+      originalDistrict: null,
+      originalWard: null,
+      originalProvinceCode: null,
+      originalDistrictCode: null,
+      originalWardCode: null,
+      candidateLegacyWards: undefined,
+    });
+    // Set lat/lon from GeoJSON if available
+    if (s.latitude) setSelectedLat(s.latitude);
+    if (s.longitude) setSelectedLon(s.longitude);
+  };
+
+  const [selectedLat, setSelectedLat] = useState<number | null>(null);
+  const [selectedLon, setSelectedLon] = useState<number | null>(null);
 
   const handleSaveAddress = async () => {
     if (!result || !result.success) return;
@@ -66,6 +118,8 @@ export default function AddressConvertTool() {
         legacyDistrictCode: isC2L ? (result.targetDistrictCode || null) : (result.originalDistrictCode || null),
         legacyProvinceName: isC2L ? (result.targetProvince || null) : (result.originalProvince || null),
         legacyProvinceCode: isC2L ? (result.targetProvinceCode || null) : (result.originalProvinceCode || null),
+        latitude: selectedLat || null,
+        longitude: selectedLon || null,
       };
       await addressApi.saveAddress(dto);
       setSaveAddressSuccess(true);
@@ -143,6 +197,8 @@ export default function AddressConvertTool() {
         legacyDistrictCode: isC2L ? (result.targetDistrictCode || undefined) : (result.originalDistrictCode || undefined),
         legacyProvinceName: isC2L ? (result.targetProvince || undefined) : (result.originalProvince || undefined),
         legacyProvinceCode: isC2L ? (result.targetProvinceCode || undefined) : (result.originalProvinceCode || undefined),
+        latitude: selectedLat || undefined,
+        longitude: selectedLon || undefined,
       };
       await addressApi.mapAddressToEntity(request);
       setSaveSuccess(true);
@@ -266,7 +322,89 @@ export default function AddressConvertTool() {
           {loading ? <Loader2 size={16} className="spinner" /> : <ArrowLeftRight size={16} />}
           Chuyển đổi
         </button>
+        <button
+          onClick={handleSearchSuggestions}
+          disabled={searchingSuggestions || !inputAddress.trim()}
+          style={{
+            marginTop: 22, height: 42,
+            display: 'flex', alignItems: 'center', gap: 8,
+            padding: '10px 20px', borderRadius: 12, border: '1px solid var(--border)',
+            background: 'rgba(16,185,129,0.08)', cursor: 'pointer',
+            color: 'var(--text)', fontWeight: 600,
+            transition: 'all 0.15s',
+          }}
+        >
+          {searchingSuggestions ? <Loader2 size={16} className="spinner" /> : <Search size={16} />}
+          Tìm kiếm
+        </button>
       </div>
+
+      {/* Suggestions list */}
+      {showSuggestions && (
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-muted)' }}>
+            Kết quả tìm kiếm ({suggestions.length})
+          </div>
+          {suggestions.length === 0 ? (
+            <div style={{
+              padding: 16, borderRadius: 12,
+              background: 'rgba(255,255,255,0.03)',
+              textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.9rem',
+            }}>
+              {searchingSuggestions ? 'Đang tìm...' : 'Không tìm thấy kết quả'}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {suggestions.map((s, i) => (
+                <div
+                  key={i}
+                  onClick={() => handleSelectSuggestion(s)}
+                  style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '12px 16px', borderRadius: 12, cursor: 'pointer',
+                    background: s.source === 'geojson' ? 'rgba(16,185,129,0.04)' : 'rgba(99,102,241,0.04)',
+                    border: '1px solid ' + (s.source === 'geojson' ? 'rgba(16,185,129,0.15)' : 'rgba(99,102,241,0.15)'),
+                    transition: 'all 0.15s',
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{
+                      display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2,
+                    }}>
+                      <span style={{
+                        fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase',
+                        padding: '1px 6px', borderRadius: 4,
+                        background: s.source === 'geojson' ? 'rgba(16,185,129,0.15)' : 'rgba(99,102,241,0.15)',
+                        color: s.source === 'geojson' ? '#10b981' : 'var(--accent)',
+                      }}>
+                        {s.source === 'geojson' ? 'Bản đồ' : 'Address'}
+                      </span>
+                      {s.name && (
+                        <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text)' }}>
+                          {s.name}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontWeight: 500, fontSize: '0.9rem', color: 'var(--text)' }}>
+                      {s.fullAddress}
+                    </div>
+                    <div style={{ display: 'flex', gap: 12, marginTop: 2, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {s.latitude && s.longitude && (
+                        <span>📍 {s.latitude.toFixed(4)}, {s.longitude.toFixed(4)}</span>
+                      )}
+                      {s.wardName && <span>Phường: {s.wardName}</span>}
+                      {s.districtName && <span>Quận: {s.districtName}</span>}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--accent)', fontWeight: 600, whiteSpace: 'nowrap', marginLeft: 12 }}>
+                    Chọn →
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {error && (
         <div style={{ padding: 12, borderRadius: 8, background: 'rgba(239,68,68,0.1)', color: '#ef4444', fontSize: '0.9rem', marginBottom: 16 }}>
