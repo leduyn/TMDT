@@ -1,0 +1,150 @@
+# Kế hoạch triển khai: Danh mục Địa chỉ Dùng chung & Ánh xạ vào Customer / Agency
+
+Tài liệu này trình bày thiết kế kiến trúc kỹ thuật để tạo một **Danh mục Địa chỉ dùng chung (Master Address Catalog)** độc lập. Một địa chỉ vật lý có thể được lưu duy nhất và gán dùng chung cho nhiều đối tượng (`Customer`, `Agency`) thông qua `address_id`.
+
+---
+
+## Architecture & Database Schema
+
+### 1. Bảng Danh mục Địa chỉ Dùng chung (`addresses`)
+Tạo bảng độc lập chứa dữ liệu địa chỉ đã chuẩn hóa:
+```sql
+CREATE TABLE addresses (
+    id BIGSERIAL PRIMARY KEY,
+    full_address TEXT NOT NULL,
+    street_address VARCHAR(255),
+    ward_name VARCHAR(150),
+    ward_code BIGINT,
+    district_name VARCHAR(150),
+    district_code BIGINT,
+    province_name VARCHAR(150),
+    province_code BIGINT,
+    search_text TEXT, -- Chuỗi tìm kiếm không dấu cho gợi ý địa chỉ
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_addresses_province ON addresses(province_code);
+CREATE INDEX idx_addresses_ward ON addresses(ward_code);
+CREATE INDEX idx_addresses_search ON addresses(search_text);
+```
+
+### 2. Bảng Ánh xạ Địa chỉ vào Khách hàng (`customer_address_mappings`)
+```sql
+CREATE TABLE customer_address_mappings (
+    id BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL,
+    address_id BIGINT NOT NULL,
+    address_type VARCHAR(20) DEFAULT 'SHIPPING', -- 'SHIPPING', 'BILLING', 'GENERAL'
+    receiver_name VARCHAR(150),
+    receiver_phone VARCHAR(50),
+    is_default BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_cust_map_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
+    CONSTRAINT fk_cust_map_address FOREIGN KEY (address_id) REFERENCES addresses(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_cust_map_cust_id ON customer_address_mappings(customer_id);
+CREATE INDEX idx_cust_map_addr_id ON customer_address_mappings(address_id);
+```
+
+### 3. Bảng Ánh xạ Địa chỉ vào Đại lý (`agency_address_mappings`)
+```sql
+CREATE TABLE agency_address_mappings (
+    id BIGSERIAL PRIMARY KEY,
+    agency_id BIGINT NOT NULL,
+    address_id BIGINT NOT NULL,
+    address_type VARCHAR(20) DEFAULT 'SHIPPING', -- 'SHIPPING', 'BILLING', 'GENERAL'
+    receiver_name VARCHAR(150),
+    receiver_phone VARCHAR(50),
+    is_default BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_agency_map_agency FOREIGN KEY (agency_id) REFERENCES agencies(id) ON DELETE CASCADE,
+    CONSTRAINT fk_agency_map_address FOREIGN KEY (address_id) REFERENCES addresses(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_agency_map_agency_id ON agency_address_mappings(agency_id);
+CREATE INDEX idx_agency_map_addr_id ON agency_address_mappings(address_id);
+```
+
+---
+
+## User Review Required
+
+> [!IMPORTANT]
+> **Các tính năng nổi bật:**
+> 1. **Dùng chung 1 địa chỉ cho nhiều đối tượng**:
+>    - Ví dụ: Địa chỉ *1648 Đại lộ Võ Văn Kiệt, Phường Phú Định, TP. HCM* chỉ lưu 1 bản ghi duy nhất trong bảng `addresses` (`id = 10`).
+>    - `Customer A` và `Agency B` đều có thể map tới `address_id = 10`.
+> 2. **Gợi ý Địa chỉ thông minh (`/api/address/suggestions`)**:
+>    - Tra cứu từ danh mục `addresses` đã có dựa trên từ khóa tìm kiếm hoặc khu vực (Phường/Tỉnh) để gợi ý lại các địa chỉ có sẵn.
+> 3. **Tích hợp Công cụ Chuyển đổi Địa chỉ**:
+>    - Chuyển **Mới $\rightarrow$ Cũ**: Cho phép chọn Phường cũ từ danh sách ứng viên.
+>    - Chọn đối tượng lưu (**Customer** hoặc **Agency**), tự động tạo bản ghi trong `addresses` (nếu chưa có) và tạo bản ghi ánh xạ (`customer_address_mappings` hoặc `agency_address_mappings`).
+
+---
+
+## Proposed Changes
+
+### Database Migration
+
+#### [NEW] [V20260727_2__create_shared_address_tables.sql](file:///d:/Java%20lean/TMDT/backend/src/main/resources/db/migration/V20260727_2__create_shared_address_tables.sql)
+Tạo 3 bảng: `addresses`, `customer_address_mappings`, `agency_address_mappings`.
+
+---
+
+### Backend Components
+
+#### [NEW] Entities & Repositories
+- `Address.java` / `AddressRepository.java` (module `region` hoặc `common`)
+- `CustomerAddressMapping.java` / `CustomerAddressMappingRepository.java` (module `customer`)
+- `AgencyAddressMapping.java` / `AgencyAddressMappingRepository.java` (module `agency`)
+
+#### [NEW] DTOs & Services
+- `AddressDTO.java`
+- `EntityAddressMappingRequest.java` (gửi `entityType` = `CUSTOMER` | `AGENCY`, `entityId`, `addressId` hoặc `rawAddressText`, `addressType`)
+- `MasterAddressService.java`:
+  - `findOrCreateAddress(AddressDTO dto)`
+  - `suggestAddresses(String query, Long provinceCode, Long wardCode)`
+  - `mapAddressToCustomer(Long customerId, Long addressId, String type, String receiverName, String receiverPhone)`
+  - `mapAddressToAgency(Long agencyId, Long addressId, String type, String receiverName, String receiverPhone)`
+
+#### [MODIFY] [AddressController.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/controller/AddressController.java)
+Thêm các endpoints REST API:
+- `GET /api/address/suggestions`: Tìm gợi ý địa chỉ từ danh mục chung.
+- `POST /api/address/map-to-entity`: Map địa chỉ vào Customer hoặc Agency.
+- `GET /api/address/customer/{customerId}`: Lấy danh sách địa chỉ của Customer.
+- `GET /api/address/agency/{agencyId}`: Lấy danh sách địa chỉ của Agency.
+
+---
+
+### Frontend Components
+
+#### [MODIFY] [addressApi.ts](file:///d:/Java%20lean/TMDT/frontend/src/modules/address/addressApi.ts)
+Bổ sung các hàm gọi API:
+- `suggestSharedAddresses(q, provinceCode)`
+- `mapAddressToEntity({ entityType, entityId, addressId, fullAddress, ... })`
+- `getCustomerAddresses(customerId)`
+- `getAgencyAddresses(agencyId)`
+
+#### [MODIFY] [AddressConvertTool.tsx](file:///d:/Java%20lean/TMDT/frontend/src/modules/address/AddressConvertTool.tsx)
+- Giữ tính năng chọn Phường cũ khi quy đổi từ Mới $\rightarrow$ Cũ.
+- Thêm phần **"Gán địa chỉ vào đối tượng"**:
+  - Loại đối tượng: Radio button `Khách hàng (Customer)` / `Đại lý (Agency)`.
+  - Chọn Khách hàng/Đại lý từ danh sách.
+  - Loại địa chỉ: `Giao hàng (SHIPPING)` / `Hóa đơn (BILLING)`.
+  - Nút **"Lưu & Ánh xạ Địa chỉ"**: Gọi API tự động tạo/dùng lại `address_id` và gán vào đối tượng.
+
+---
+
+## Verification Plan
+
+### Automated Tests
+- Chạy script Flyway migration tạo các bảng `addresses`, `customer_address_mappings`, `agency_address_mappings`.
+- Biên dịch lại backend với `./mvnw clean compile -DskipTests`.
+
+### Manual Verification
+1. Mở trang Chuyển đổi địa chỉ (`/admin/address`).
+2. Nhập địa chỉ và chuyển đổi (ví dụ Mới $\rightarrow$ Cũ).
+3. Chọn Phường cũ mong muốn.
+4. Chọn đối tượng **Khách hàng** (Customer ID X) và bấm **"Lưu & Ánh xạ Địa chỉ"**.
+5. Đổi đối tượng sang **Đại lý** (Agency ID Y) và chọn lưu cùng địa chỉ đó.
+6. Kiểm tra database xác nhận chỉ có **1 bản ghi trong bảng `addresses`**, nhưng được tham chiếu ở cả `customer_address_mappings` và `agency_address_mappings`.
+7. Thử tra cứu gợi ý địa chỉ trên giao diện.

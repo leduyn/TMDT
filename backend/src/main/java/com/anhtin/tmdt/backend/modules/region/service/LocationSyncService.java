@@ -10,10 +10,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class LocationSyncService {
@@ -103,6 +101,130 @@ public class LocationSyncService {
         } finally {
             isSyncingWards = false;
         }
+    }
+
+    private boolean isSyncingDistricts = false;
+
+    @Transactional
+    public void syncDistricts() {
+        if (isSyncingDistricts) return;
+        isSyncingDistricts = true;
+        try {
+            System.out.println("--- BẮT ĐẦU ĐỒNG BỘ QUẬN/HUYỆN (v1 API) ---");
+            List<Province> allProvinces = provinceRepository.findAll();
+            int totalDistricts = 0;
+            int totalWardsUpdated = 0;
+
+            for (Province province : allProvinces) {
+                try {
+                    ProvinceDetailV1 detail = restTemplate.getForObject(
+                        "https://provinces.open-api.vn/api/p/" + province.getCode() + "?depth=2",
+                        ProvinceDetailV1.class
+                    );
+                    if (detail == null || detail.getDistricts() == null) continue;
+
+                    for (DistrictSummaryV1 distSummary : detail.getDistricts()) {
+                        try {
+                            DistrictDetailV1 distDetail = restTemplate.getForObject(
+                                "https://provinces.open-api.vn/api/d/" + distSummary.getCode() + "?depth=2",
+                                DistrictDetailV1.class
+                            );
+                            if (distDetail == null || distDetail.getWards() == null) continue;
+
+                            List<Long> wardCodes = Arrays.stream(distDetail.getWards())
+                                .map(WardInDistrictV1::getCode)
+                                .map(Long::valueOf)
+                                .collect(Collectors.toList());
+
+                            List<Ward> matchedWards = wardRepository.findByCodeIn(wardCodes);
+                            for (Ward w : matchedWards) {
+                                w.setDistrictName(distDetail.getName());
+                            }
+                            wardRepository.saveAll(matchedWards);
+                            totalWardsUpdated += matchedWards.size();
+                            totalDistricts++;
+
+                            Thread.sleep(10);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        } catch (Exception e) {
+                            System.out.println("   - Lỗi sync district code " + distSummary.getCode() + ": " + e.getMessage());
+                        }
+                    }
+                    System.out.println("   - Hoàn tất tỉnh " + province.getName());
+                } catch (Exception e) {
+                    System.out.println("   - Lỗi sync province " + province.getName() + ": " + e.getMessage());
+                }
+            }
+            System.out.println("--- HOÀN TẤT ĐỒNG BỘ " + totalDistricts + " QUẬN/HUYỆN, " + totalWardsUpdated + " PHƯỜNG XÃ ---");
+        } finally {
+            isSyncingDistricts = false;
+        }
+    }
+
+    // DTOs for v1 province detail (with districts)
+    static class ProvinceDetailV1 {
+        private String name;
+        private int code;
+        private String division_type;
+        private String codename;
+        private int phone_code;
+        private DistrictSummaryV1[] districts;
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public int getCode() { return code; }
+        public void setCode(int code) { this.code = code; }
+        public String getDivision_type() { return division_type; }
+        public void setDivision_type(String division_type) { this.division_type = division_type; }
+        public String getCodename() { return codename; }
+        public void setCodename(String codename) { this.codename = codename; }
+        public int getPhone_code() { return phone_code; }
+        public void setPhone_code(int phone_code) { this.phone_code = phone_code; }
+        public DistrictSummaryV1[] getDistricts() { return districts; }
+        public void setDistricts(DistrictSummaryV1[] districts) { this.districts = districts; }
+    }
+
+    static class DistrictSummaryV1 {
+        private String name;
+        private int code;
+        private String division_type;
+        private String codename;
+        private int province_code;
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public int getCode() { return code; }
+        public void setCode(int code) { this.code = code; }
+        public String getDivision_type() { return division_type; }
+        public void setDivision_type(String division_type) { this.division_type = division_type; }
+        public String getCodename() { return codename; }
+        public void setCodename(String codename) { this.codename = codename; }
+        public int getProvince_code() { return province_code; }
+        public void setProvince_code(int province_code) { this.province_code = province_code; }
+    }
+
+    static class DistrictDetailV1 {
+        private String name;
+        private int code;
+        private WardInDistrictV1[] wards;
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public int getCode() { return code; }
+        public void setCode(int code) { this.code = code; }
+        public WardInDistrictV1[] getWards() { return wards; }
+        public void setWards(WardInDistrictV1[] wards) { this.wards = wards; }
+    }
+
+    static class WardInDistrictV1 {
+        private String name;
+        private int code;
+        private int district_code;
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public int getCode() { return code; }
+        public void setCode(int code) { this.code = code; }
+        public int getDistrict_code() { return district_code; }
+        public void setDistrict_code(int district_code) { this.district_code = district_code; }
     }
 
     // DTOs for v2 API

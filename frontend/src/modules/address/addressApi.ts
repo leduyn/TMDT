@@ -1,0 +1,239 @@
+import { fetchJSON } from "@/lib/fetcher";
+
+export interface AddressConvertRequest {
+  address: string;
+  direction?: 'LEGACY_TO_CURRENT' | 'CURRENT_TO_LEGACY';
+}
+
+export interface AddressConvertResponse {
+  originalAddress: string;
+  convertedAddress: string | null;
+  success: boolean;
+  message: string;
+  targetProvince: string | null;
+  targetDistrict: string | null;
+  targetWard: string | null;
+  targetProvinceCode: number | null;
+  targetDistrictCode: number | null;
+  targetWardCode: number | null;
+  originalProvince: string | null;
+  originalDistrict: string | null;
+  originalWard: string | null;
+  originalProvinceCode: number | null;
+  originalDistrictCode: number | null;
+  originalWardCode: number | null;
+  candidateLegacyWards?: CandidateLegacyWard[];
+}
+
+export interface CandidateLegacyWard {
+  code: number;
+  name: string;
+  districtCode: number | null;
+  districtName: string;
+  provinceCode: number | null;
+  provinceName: string;
+}
+
+export interface AddressSearchResponse {
+  type: 'PROVINCE' | 'DISTRICT' | 'WARD';
+  name: string;
+  code: number;
+  fullName: string;
+  parentName: string;
+}
+
+export interface AddressDTO {
+  id: number;
+  fullAddress: string;
+  streetAddress: string | null;
+  wardName: string | null;
+  wardCode: number | null;
+  districtName: string | null;
+  districtCode: number | null;
+  provinceName: string | null;
+  provinceCode: number | null;
+  legacyFullAddress?: string | null;
+  legacyWardName?: string | null;
+  legacyWardCode?: number | null;
+  legacyDistrictName?: string | null;
+  legacyDistrictCode?: number | null;
+  legacyProvinceName?: string | null;
+  legacyProvinceCode?: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface EntityAddressMappingRequest {
+  entityType: 'CUSTOMER' | 'AGENCY';
+  entityId: number;
+  addressId?: number;
+  fullAddress?: string;
+  streetAddress?: string;
+  wardName?: string;
+  wardCode?: number;
+  districtName?: string;
+  districtCode?: number;
+  provinceName?: string;
+  provinceCode?: number;
+  legacyFullAddress?: string;
+  legacyWardName?: string;
+  legacyWardCode?: number;
+  legacyDistrictName?: string;
+  legacyDistrictCode?: number;
+  legacyProvinceName?: string;
+  legacyProvinceCode?: number;
+  latitude?: number;
+  longitude?: number;
+  addressType?: string;
+  receiverName?: string;
+  receiverPhone?: string;
+  isDefault?: boolean;
+}
+
+export interface CurrentRegionDTO {
+  id: number;
+  code: number;
+  name: string;
+  codename?: string;
+  divisionType?: string;
+  nameSearch?: string;
+}
+
+export interface LegacyRegionDTO {
+  id: number;
+  code: number;
+  name: string;
+  codename?: string;
+  divisionType?: string;
+  nameSearch?: string;
+  legacyCode?: string;
+}
+
+export interface SyncStatusDTO {
+  running: boolean;
+  status: string;
+  totalRecords: number;
+}
+
+export interface SyncHistoryDTO {
+  id: number;
+  syncType: string;
+  status: string;
+  startedAt: string;
+  completedAt?: string;
+  totalRecords: number;
+  errorMessage?: string;
+  triggeredBy?: string;
+}
+
+export interface LegacyMappingDTO {
+  id: number;
+  code: number;
+  name: string;
+  districtName: string;
+  provinceName: string;
+  provinceCode: number;
+}
+
+export const addressApi = {
+  convert: (params: { address: string; direction?: string }) => {
+    const qs = new URLSearchParams({ address: params.address });
+    if (params.direction) qs.set('direction', params.direction);
+    return fetchJSON<AddressConvertResponse>(`/api/address/convert?${qs}`);
+  },
+
+  search: (q: string) => {
+    return fetchJSON<AddressSearchResponse[]>(`/api/address/search?q=${encodeURIComponent(q)}`);
+  },
+
+  autocomplete: (q: string, provinceCode?: number) => {
+    let url = `/api/address/autocomplete?q=${encodeURIComponent(q)}`;
+    if (provinceCode) url += `&provinceCode=${provinceCode}`;
+    return fetchJSON<AddressSearchResponse[]>(url);
+  },
+
+  getCurrentProvinces: () => {
+    return fetchJSON<CurrentRegionDTO[]>('/api/address/current/provinces');
+  },
+
+  getCurrentWards: (provinceCode: number) => {
+    return fetchJSON<CurrentRegionDTO[]>(`/api/address/current/wards?provinceCode=${provinceCode}`);
+  },
+
+  getLegacyProvinces: () => {
+    return fetchJSON<LegacyRegionDTO[]>('/api/address/legacy/provinces');
+  },
+
+  getLegacyDistricts: (provinceCode: number) => {
+    return fetchJSON<LegacyRegionDTO[]>(`/api/address/legacy/districts?provinceCode=${provinceCode}`);
+  },
+
+  getLegacyWards: (districtCode: number) => {
+    return fetchJSON<LegacyRegionDTO[]>(`/api/address/legacy/wards?districtCode=${districtCode}`);
+  },
+
+  // --- Master Address APIs ---
+
+  suggestAddresses: (q?: string, provinceCode?: number, wardCode?: number) => {
+    const qs = new URLSearchParams();
+    if (q) qs.set('q', q);
+    if (provinceCode) qs.set('provinceCode', String(provinceCode));
+    if (wardCode) qs.set('wardCode', String(wardCode));
+    return fetchJSON<AddressDTO[]>(`/api/address/suggestions?${qs}`);
+  },
+
+  saveAddress: (dto: AddressDTO) => {
+    return fetchJSON<AddressDTO>('/api/address/save', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+  },
+
+  mapAddressToEntity: (request: EntityAddressMappingRequest) => {
+    return fetchJSON<AddressDTO>('/api/address/map-to-entity', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+  },
+
+  getCustomerAddresses: (customerId: number) => {
+    return fetchJSON<AddressDTO[]>(`/api/address/customer/${customerId}`);
+  },
+
+  getAgencyAddresses: (agencyId: number) => {
+    return fetchJSON<AddressDTO[]>(`/api/address/agency/${agencyId}`);
+  },
+
+  // --- Admin/Sync APIs ---
+
+  triggerSync: () => {
+    return fetchJSON<{ status: string; message: string }>('/api/admin/address/sync', { method: 'POST' });
+  },
+
+  getSyncStatus: () => {
+    return fetchJSON<SyncStatusDTO>('/api/admin/address/sync/status');
+  },
+
+  getSyncHistory: () => {
+    return fetchJSON<SyncHistoryDTO[]>('/api/admin/address/sync/history');
+  },
+
+  getUnmappedLegacyWards: (provinceCode?: number) => {
+    let url = '/api/admin/address/unmapped-legacy-wards';
+    if (provinceCode) url += `?provinceCode=${provinceCode}`;
+    return fetchJSON<LegacyMappingDTO[]>(url);
+  },
+
+  suggestCurrentWards: (legacyWardCode: number, provinceCode?: number) => {
+    let url = `/api/admin/address/suggest-current-wards?legacyWardCode=${legacyWardCode}`;
+    if (provinceCode) url += `&provinceCode=${provinceCode}`;
+    return fetchJSON<CurrentRegionDTO[]>(url);
+  },
+
+  createWardMapping: (legacyWardCode: number, currentWardCode: number) => {
+    return fetchJSON<{ status: string; message: string }>('/api/admin/address/map-ward', {
+      method: 'POST',
+      body: JSON.stringify({ legacyWardCode, currentWardCode }),
+    });
+  },
+};

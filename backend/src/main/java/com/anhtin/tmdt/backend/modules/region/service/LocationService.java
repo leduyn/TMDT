@@ -46,6 +46,7 @@ public class LocationService {
                 ward.getId(),
                 ward.getCode(),
                 ward.getName(),
+                ward.getDistrictName(),
                 ward.getRegion() != null ? ward.getRegion().getId() : null,
                 ward.getRegion() != null ? ward.getRegion().getName() : null
         );

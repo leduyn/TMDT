@@ -32,14 +32,16 @@ public class LocationDTO {
         private Long id;
         private Long code;
         private String name;
+        private String districtName;
         private Long regionId;
         private String regionName;
 
         public WardDTO() {}
-        public WardDTO(Long id, Long code, String name, Long regionId, String regionName) {
+        public WardDTO(Long id, Long code, String name, String districtName, Long regionId, String regionName) {
             this.id = id;
             this.code = code;
             this.name = name;
+            this.districtName = districtName;
             this.regionId = regionId;
             this.regionName = regionName;
         }
@@ -50,6 +52,8 @@ public class LocationDTO {
         public void setCode(Long code) { this.code = code; }
         public String getName() { return name; }
         public void setName(String name) { this.name = name; }
+        public String getDistrictName() { return districtName; }
+        public void setDistrictName(String districtName) { this.districtName = districtName; }
         public Long getRegionId() { return regionId; }
         public void setRegionId(Long regionId) { this.regionId = regionId; }
         public String getRegionName() { return regionName; }

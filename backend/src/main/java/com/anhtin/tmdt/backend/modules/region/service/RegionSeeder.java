@@ -43,7 +43,7 @@ public class RegionSeeder implements CommandLineRunner {
         }
 
         if (provinceRepository.count() == 0) {
-            seedData();
+            System.out.println("No provinces found. Automatic seeding is disabled. Please trigger synchronization manually via Admin API.");
         }
     }
 

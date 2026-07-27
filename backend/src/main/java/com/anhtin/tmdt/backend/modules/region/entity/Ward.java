@@ -25,6 +25,9 @@ public class Ward {
     @Column(name = "short_codename")
     private String shortCodename;
 
+    @Column(name = "district_name")
+    private String districtName;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "province_id")
     @JsonIgnore
@@ -72,4 +75,7 @@ public class Ward {
 
     public String getShortCodename() { return shortCodename; }
     public void setShortCodename(String shortCodename) { this.shortCodename = shortCodename; }
+
+    public String getDistrictName() { return districtName; }
+    public void setDistrictName(String districtName) { this.districtName = districtName; }
 }
