@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/address")
@@ -105,6 +106,11 @@ public class AddressController {
                 dto.setLongitude(g.getLongitude());
                 dto.setName(g.getName());
                 dto.setProvinceName(g.getCity());
+                dto.setHousenumber(g.getHousenumber());
+                dto.setStreet(g.getStreet());
+                dto.setSubdistrict(g.getSubdistrict());
+                dto.setDistrict(g.getDistrict());
+                dto.setStructuredAddress(g.getStructuredAddress());
                 dto.setSource("geojson");
                 results.add(dto);
             }
@@ -139,5 +145,10 @@ public class AddressController {
     @GetMapping("/agency/{agencyId}")
     public List<AddressDTO> getAgencyAddresses(@PathVariable Long agencyId) {
         return masterAddressService.getAgencyAddresses(agencyId);
+    }
+
+    @GetMapping("/geojson-status")
+    public Map<String, Object> getGeoJsonStatus() {
+        return geoJsonSuggestionService.getStatus();
     }
 }

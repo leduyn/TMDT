@@ -152,6 +152,10 @@ public class AuthController {
         agency.setTaxCode(request.getTaxCode());
         agency.setBillingAddress(request.getBillingAddress());
         agency.setShippingAddress(request.getShippingAddress());
+        agency.setOldProvinceName(request.getOldProvinceName());
+        agency.setOldDistrictName(request.getOldDistrictName());
+        agency.setOldWardName(request.getOldWardName());
+        agency.setOldAddressDetail(request.getOldAddressDetail());
         agency.setReferralCode(request.getReferralCode());
         agency.setStatus(AgencyStatus.PENDING);
         agency.setType(AgencyType.RETAIL);

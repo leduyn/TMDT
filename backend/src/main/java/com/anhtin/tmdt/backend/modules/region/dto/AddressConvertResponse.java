@@ -5,6 +5,7 @@ import java.util.List;
 public class AddressConvertResponse {
     private String originalAddress;
     private String convertedAddress;
+    private String legacyFullAddress;
     private boolean success;
     private String message;
 
@@ -25,6 +26,7 @@ public class AddressConvertResponse {
     private Long originalWardCode;
 
     private List<CandidateLegacyWardDTO> candidateLegacyWards;
+    private List<CurrentRegionDTO> candidateCurrentWards;
 
     public AddressConvertResponse() {}
 
@@ -33,6 +35,9 @@ public class AddressConvertResponse {
 
     public String getConvertedAddress() { return convertedAddress; }
     public void setConvertedAddress(String convertedAddress) { this.convertedAddress = convertedAddress; }
+
+    public String getLegacyFullAddress() { return legacyFullAddress; }
+    public void setLegacyFullAddress(String legacyFullAddress) { this.legacyFullAddress = legacyFullAddress; }
 
     public boolean isSuccess() { return success; }
     public void setSuccess(boolean success) { this.success = success; }
@@ -78,4 +83,7 @@ public class AddressConvertResponse {
 
     public List<CandidateLegacyWardDTO> getCandidateLegacyWards() { return candidateLegacyWards; }
     public void setCandidateLegacyWards(List<CandidateLegacyWardDTO> candidateLegacyWards) { this.candidateLegacyWards = candidateLegacyWards; }
+
+    public List<CurrentRegionDTO> getCandidateCurrentWards() { return candidateCurrentWards; }
+    public void setCandidateCurrentWards(List<CurrentRegionDTO> candidateCurrentWards) { this.candidateCurrentWards = candidateCurrentWards; }
 }

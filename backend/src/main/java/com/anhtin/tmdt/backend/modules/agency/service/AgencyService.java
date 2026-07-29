@@ -97,7 +97,34 @@ public class AgencyService {
         agency.setName(request.getName());
         agency.setRepresentativeName(request.getRepresentativeName());
         agency.setTaxCode(request.getTaxCode());
-        agency.setBillingAddress(request.getBillingAddress());
+        agency.setOldProvinceName(request.getOldProvinceName());
+        agency.setOldDistrictName(request.getOldDistrictName());
+        agency.setOldWardName(request.getOldWardName());
+        agency.setOldAddressDetail(request.getOldAddressDetail());
+
+        // Auto-generate billingAddress from structured fields if not explicitly provided
+        if (request.getBillingAddress() != null && !request.getBillingAddress().isBlank()) {
+            agency.setBillingAddress(request.getBillingAddress());
+        } else {
+            StringBuilder sb = new StringBuilder();
+            if (request.getOldAddressDetail() != null && !request.getOldAddressDetail().isBlank()) {
+                sb.append(request.getOldAddressDetail());
+            }
+            if (request.getOldWardName() != null && !request.getOldWardName().isBlank()) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(request.getOldWardName());
+            }
+            if (request.getOldDistrictName() != null && !request.getOldDistrictName().isBlank()) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(request.getOldDistrictName());
+            }
+            if (request.getOldProvinceName() != null && !request.getOldProvinceName().isBlank()) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(request.getOldProvinceName());
+            }
+            agency.setBillingAddress(sb.toString());
+        }
+
         agency.setShippingAddress(request.getShippingAddress());
         agency.setReceiverName(request.getReceiverName());
         agency.setReceiverPhone(request.getReceiverPhone());

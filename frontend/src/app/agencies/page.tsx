@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
 import { agencyApi, AgencyApproveRequest } from '@/lib/api';
+import AddressSearchInput from '@/modules/address/AddressSearchInput';
 
 import { useRouter } from 'next/navigation';
 
@@ -393,12 +394,20 @@ export default function AgenciesPage() {
                     <input type="text" className="input-field" value={newAgency.taxCode} onChange={e => setNewAgency({...newAgency, taxCode: e.target.value})} placeholder="MST doanh nghiệp" />
                   </div>
                   <div style={{ gridColumn: 'span 2' }}>
-                    <label className="form-label">Địa chỉ nhận hàng</label>
-                    <input type="text" className="input-field" value={newAgency.shippingAddress} onChange={e => setNewAgency({...newAgency, shippingAddress: e.target.value})} placeholder="Địa chỉ giao hàng" />
+                    <AddressSearchInput
+                      value={newAgency.shippingAddress}
+                      onChange={v => setNewAgency({...newAgency, shippingAddress: v})}
+                      placeholder="Tìm kiếm hoặc nhập địa chỉ giao hàng..."
+                      label="Địa chỉ nhận hàng"
+                    />
                   </div>
                   <div style={{ gridColumn: 'span 2' }}>
-                    <label className="form-label">Địa chỉ xuất hóa đơn</label>
-                    <input type="text" className="input-field" value={newAgency.billingAddress} onChange={e => setNewAgency({...newAgency, billingAddress: e.target.value})} placeholder="Địa chỉ trên hóa đơn" />
+                    <AddressSearchInput
+                      value={newAgency.billingAddress}
+                      onChange={v => setNewAgency({...newAgency, billingAddress: v})}
+                      placeholder="Tìm kiếm hoặc nhập địa chỉ xuất hóa đơn..."
+                      label="Địa chỉ xuất hóa đơn"
+                    />
                   </div>
                   <div>
                     <label className="form-label">Người nhận hàng</label>
@@ -585,12 +594,20 @@ export default function AgenciesPage() {
                   <input type="text" className="input-field" value={editData.representativeName} onChange={e => setEditData({...editData, representativeName: e.target.value})} />
                 </div>
                 <div style={{ marginBottom: 16 }}>
-                  <label className="form-label">Địa chỉ nhận hàng</label>
-                  <input type="text" className="input-field" value={editData.shippingAddress} onChange={e => setEditData({...editData, shippingAddress: e.target.value})} />
+                  <AddressSearchInput
+                    value={editData.shippingAddress}
+                    onChange={v => setEditData({...editData, shippingAddress: v})}
+                    placeholder="Tìm kiếm hoặc nhập địa chỉ giao hàng..."
+                    label="Địa chỉ nhận hàng"
+                  />
                 </div>
                 <div style={{ marginBottom: 16 }}>
-                  <label className="form-label">Địa chỉ xuất hóa đơn</label>
-                  <input type="text" className="input-field" value={editData.billingAddress} onChange={e => setEditData({...editData, billingAddress: e.target.value})} />
+                  <AddressSearchInput
+                    value={editData.billingAddress}
+                    onChange={v => setEditData({...editData, billingAddress: v})}
+                    placeholder="Tìm kiếm hoặc nhập địa chỉ xuất hóa đơn..."
+                    label="Địa chỉ xuất hóa đơn"
+                  />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
                   <div>

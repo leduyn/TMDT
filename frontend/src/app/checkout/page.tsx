@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { orderApi, OrderRequest } from '@/lib/api';
+import AddressSearchInput from '@/modules/address/AddressSearchInput';
 import GlassCard from '@/components/ui/GlassCard';
 import { 
   ShoppingBag, 
@@ -158,16 +159,18 @@ export default function CheckoutPage() {
 
           <GlassCard title="Địa chỉ giao hàng" icon={<MapPin size={20} />}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div className="form-group">
-                <label className="form-label">Địa chỉ nhận hàng</label>
-                <textarea 
-                  className="form-input" 
-                  rows={3} 
-                  placeholder="Nhập số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành..."
-                  value={shippingAddress}
-                  onChange={(e) => setShippingAddress(e.target.value)}
-                />
-              </div>
+              <AddressSearchInput
+                value={shippingAddress}
+                onChange={setShippingAddress}
+                placeholder="Tìm kiếm hoặc nhập địa chỉ giao hàng..."
+                label="Địa chỉ nhận hàng"
+                onAddressSelect={(selected) => {
+                  const full = selected.parentName
+                    ? `${shippingAddress ? shippingAddress.split(',')[0].trim() + ', ' : ''}${selected.name}, ${selected.parentName}`
+                    : selected.name;
+                  setShippingAddress(full);
+                }}
+              />
             </div>
           </GlassCard>
         </div>

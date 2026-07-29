@@ -14,6 +14,11 @@ public class UnifiedSuggestionDTO {
     private Double longitude;
     private String name;
     private String source; // "address" | "geojson"
+    private String housenumber;
+    private String street;
+    private String subdistrict;
+    private String district;
+    private String structuredAddress;
 
     public UnifiedSuggestionDTO() {}
 
@@ -55,4 +60,19 @@ public class UnifiedSuggestionDTO {
 
     public String getSource() { return source; }
     public void setSource(String source) { this.source = source; }
+
+    public String getHousenumber() { return housenumber; }
+    public void setHousenumber(String housenumber) { this.housenumber = housenumber; }
+
+    public String getStreet() { return street; }
+    public void setStreet(String street) { this.street = street; }
+
+    public String getSubdistrict() { return subdistrict; }
+    public void setSubdistrict(String subdistrict) { this.subdistrict = subdistrict; }
+
+    public String getDistrict() { return district; }
+    public void setDistrict(String district) { this.district = district; }
+
+    public String getStructuredAddress() { return structuredAddress; }
+    public void setStructuredAddress(String structuredAddress) { this.structuredAddress = structuredAddress; }
 }

@@ -80,7 +80,7 @@ export default function AgencyDetailPage() {
       acc.get(key)!.push(ans);
       return acc;
     }, new Map<string, any[]>());
-    return Array.from(grouped.entries()).map(([key, items]) => (
+    return [...grouped].map(([key, items]: [string, any[]]) => (
       <div key={key}>
         <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
           <HelpCircle size={13} />

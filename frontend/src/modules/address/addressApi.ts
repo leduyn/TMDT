@@ -23,6 +23,7 @@ export interface AddressConvertResponse {
   originalDistrictCode: number | null;
   originalWardCode: number | null;
   candidateLegacyWards?: CandidateLegacyWard[];
+  candidateCurrentWards?: CurrentRegionDTO[];
 }
 
 export interface CandidateLegacyWard {
@@ -140,6 +141,11 @@ export interface UnifiedSuggestionDTO {
   longitude?: number | null;
   name?: string | null;
   source: 'address' | 'geojson';
+  housenumber?: string | null;
+  street?: string | null;
+  subdistrict?: string | null;
+  district?: string | null;
+  structuredAddress?: string | null;
 }
 
 export interface LegacyMappingDTO {
@@ -149,6 +155,30 @@ export interface LegacyMappingDTO {
   currentWardName: string | null;
   districtName: string;
   provinceName: string;
+}
+
+export interface ProvinceMappingDTO {
+  id: number;
+  legacyProvinceCode: number;
+  legacyProvinceName: string;
+  legacyDivisionType: string;
+  currentProvinceCode: number;
+  currentProvinceName: string;
+  currentDivisionType: string;
+  createdAt: string;
+}
+
+export interface WardMappingDTO {
+  id: number;
+  legacyWardCode: number;
+  legacyWardName: string;
+  legacyDivisionType: string;
+  currentWardCode: number;
+  currentWardName: string;
+  currentDivisionType: string;
+  currentProvinceName: string;
+  currentProvinceCode: number;
+  createdAt: string;
 }
 
 export const addressApi = {
@@ -226,6 +256,10 @@ export const addressApi = {
     return fetchJSON<AddressDTO[]>(`/api/address/agency/${agencyId}`);
   },
 
+  getGeoJsonStatus: () => {
+    return fetchJSON<{ loaded: boolean; featureCount: number; resolvedPath: string; configuredPath: string; userDir: string; loadError: string }>('/api/address/geojson-status');
+  },
+
   // --- Admin/Sync APIs ---
 
   triggerSync: () => {
@@ -256,6 +290,37 @@ export const addressApi = {
     return fetchJSON<{ status: string; message: string }>('/api/admin/address/map-ward', {
       method: 'POST',
       body: JSON.stringify({ legacyWardCode, currentWardCode }),
+    });
+  },
+
+  // --- Province Mapping CRUD ---
+
+  getProvinceMappings: () => {
+    return fetchJSON<ProvinceMappingDTO[]>('/api/admin/address/province-mappings');
+  },
+
+  createProvinceMapping: (legacyProvinceCode: number, currentProvinceCode: number) => {
+    return fetchJSON<{ status: string; message: string; data: ProvinceMappingDTO }>('/api/admin/address/province-mappings', {
+      method: 'POST',
+      body: JSON.stringify({ legacyProvinceCode, currentProvinceCode }),
+    });
+  },
+
+  deleteProvinceMapping: (id: number) => {
+    return fetchJSON<{ status: string; message: string }>(`/api/admin/address/province-mappings/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  // --- Ward Mapping CRUD ---
+
+  getWardMappings: () => {
+    return fetchJSON<WardMappingDTO[]>('/api/admin/address/ward-mappings');
+  },
+
+  deleteWardMapping: (id: number) => {
+    return fetchJSON<{ status: string; message: string }>(`/api/admin/address/ward-mappings/${id}`, {
+      method: 'DELETE',
     });
   },
 };

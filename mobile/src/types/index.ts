@@ -33,6 +33,10 @@ export interface AgencyRegisterRequest {
   billingAddress?: string;
   shippingAddress?: string;
   referralCode?: string;
+  oldProvinceName?: string;
+  oldDistrictName?: string;
+  oldWardName?: string;
+  oldAddressDetail?: string;
 }
 
 export interface JwtResponse {

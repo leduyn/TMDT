@@ -38,9 +38,24 @@ export function RegisterScreen({ navigation }: any) {
   const [registerQuestions, setRegisterQuestions] = useState<SurveyQuestion[]>([]);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
 
+  // Cascade address state
+  const [provinces, setProvinces] = useState<{ id: number; name: string; wards: { id: number; name: string; districtName?: string }[] }[]>([]);
+  const [selectedProvinceName, setSelectedProvinceName] = useState('');
+  const [selectedDistrictName, setSelectedDistrictName] = useState('');
+  const [selectedWardName, setSelectedWardName] = useState('');
+  const [addressDetail, setAddressDetail] = useState('');
+  const [showProvincePicker, setShowProvincePicker] = useState(false);
+  const [showDistrictPicker, setShowDistrictPicker] = useState(false);
+  const [showWardPicker, setShowWardPicker] = useState(false);
+
   useEffect(() => {
     if (step === 'form' && categories.length === 0) {
       fetchCategories();
+    }
+    if (step === 'form' && provinces.length === 0) {
+      registerApi.getLocationHierarchy().then(data => {
+        if (data) setProvinces(data);
+      }).catch(() => {});
     }
   }, [step]);
 
@@ -134,6 +149,8 @@ export function RegisterScreen({ navigation }: any) {
     setStep('submitting');
     setLoading(true);
     try {
+      const computedBilling = [addressDetail, selectedWardName, selectedDistrictName, selectedProvinceName].filter(Boolean).join(', ');
+
       const res = await registerApi.registerAgency({
         code: form.customerCode.trim(),
         name: form.companyName.trim(),
@@ -142,9 +159,13 @@ export function RegisterScreen({ navigation }: any) {
         password: form.password,
         representativeName: form.representativeName.trim() || undefined,
         taxCode: form.taxCode.trim() || undefined,
-        billingAddress: form.billingAddress.trim() || undefined,
+        billingAddress: computedBilling || undefined,
         shippingAddress: form.shippingAddress.trim() || undefined,
         referralCode: form.referralCode.trim() || undefined,
+        oldProvinceName: selectedProvinceName || undefined,
+        oldDistrictName: selectedDistrictName || undefined,
+        oldWardName: selectedWardName || undefined,
+        oldAddressDetail: addressDetail || undefined,
       });
       if (res.token) {
         await AsyncStorage.setItem('token', res.token);
@@ -252,8 +273,85 @@ export function RegisterScreen({ navigation }: any) {
       <Text style={styles.label}>Mã số thuế</Text>
       <TextInput style={styles.input} value={form.taxCode} onChangeText={v => update('taxCode', v)} placeholder="Nhập mã số thuế" />
 
-      <Text style={styles.label}>Địa chỉ hóa đơn</Text>
-      <TextInput style={styles.input} value={form.billingAddress} onChangeText={v => update('billingAddress', v)} placeholder="Nhập địa chỉ hóa đơn" />
+      <Text style={styles.label}>Tỉnh/Thành phố</Text>
+      <TouchableOpacity style={styles.input} onPress={() => setShowProvincePicker(true)}>
+        <Text style={{ color: selectedProvinceName ? '#1f2937' : '#9ca3af', fontSize: 16, paddingVertical: 2 }}>
+          {selectedProvinceName || '-- Chọn Tỉnh/Thành phố --'}
+        </Text>
+      </TouchableOpacity>
+      {showProvincePicker && (
+        <View style={styles.pickerModal}>
+          <ScrollView style={{ maxHeight: 300 }}>
+            <TouchableOpacity style={styles.pickerItem} onPress={() => { setSelectedProvinceName(''); setSelectedDistrictName(''); setSelectedWardName(''); setShowProvincePicker(false); }}>
+              <Text style={styles.pickerItemText}>-- Bỏ chọn --</Text>
+            </TouchableOpacity>
+            {provinces.map(p => (
+              <TouchableOpacity key={p.id} style={styles.pickerItem} onPress={() => { setSelectedProvinceName(p.name); setSelectedDistrictName(''); setSelectedWardName(''); setShowProvincePicker(false); }}>
+                <Text style={[styles.pickerItemText, selectedProvinceName === p.name && { fontWeight: '700', color: '#2563eb' }]}>{p.name}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
+      {selectedProvinceName ? (
+        <>
+          <Text style={styles.label}>Quận/Huyện</Text>
+          <TouchableOpacity style={styles.input} onPress={() => setShowDistrictPicker(true)}>
+            <Text style={{ color: selectedDistrictName ? '#1f2937' : '#9ca3af', fontSize: 16, paddingVertical: 2 }}>
+              {selectedDistrictName || '-- Chọn Quận/Huyện --'}
+            </Text>
+          </TouchableOpacity>
+          {showDistrictPicker && (
+            <View style={styles.pickerModal}>
+              <ScrollView style={{ maxHeight: 300 }}>
+                <TouchableOpacity style={styles.pickerItem} onPress={() => { setSelectedDistrictName(''); setSelectedWardName(''); setShowDistrictPicker(false); }}>
+                  <Text style={styles.pickerItemText}>-- Bỏ chọn --</Text>
+                </TouchableOpacity>
+                {[...new Set((provinces.find(p => p.name === selectedProvinceName)?.wards || []).map(w => w.districtName).filter(Boolean))].map(d => (
+                  <TouchableOpacity key={d} style={styles.pickerItem} onPress={() => { setSelectedDistrictName(d!); setSelectedWardName(''); setShowDistrictPicker(false); }}>
+                    <Text style={[styles.pickerItemText, selectedDistrictName === d && { fontWeight: '700', color: '#2563eb' }]}>{d}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
+        </>
+      ) : null}
+
+      {selectedProvinceName && selectedDistrictName ? (
+        <>
+          <Text style={styles.label}>Phường/Xã</Text>
+          <TouchableOpacity style={styles.input} onPress={() => setShowWardPicker(true)}>
+            <Text style={{ color: selectedWardName ? '#1f2937' : '#9ca3af', fontSize: 16, paddingVertical: 2 }}>
+              {selectedWardName || '-- Chọn Phường/Xã --'}
+            </Text>
+          </TouchableOpacity>
+          {showWardPicker && (
+            <View style={styles.pickerModal}>
+              <ScrollView style={{ maxHeight: 300 }}>
+                <TouchableOpacity style={styles.pickerItem} onPress={() => { setSelectedWardName(''); setShowWardPicker(false); }}>
+                  <Text style={styles.pickerItemText}>-- Bỏ chọn --</Text>
+                </TouchableOpacity>
+                {(provinces.find(p => p.name === selectedProvinceName)?.wards || []).filter(w => w.districtName === selectedDistrictName).map(w => (
+                  <TouchableOpacity key={w.id} style={styles.pickerItem} onPress={() => { setSelectedWardName(w.name); setShowWardPicker(false); }}>
+                    <Text style={[styles.pickerItemText, selectedWardName === w.name && { fontWeight: '700', color: '#2563eb' }]}>{w.name}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
+        </>
+      ) : null}
+
+      <Text style={styles.label}>Số nhà, đường, thôn/xóm</Text>
+      <TextInput style={styles.input} value={addressDetail} onChangeText={setAddressDetail} placeholder="VD: 123 đường ABC" />
+
+      <Text style={styles.label}>Địa chỉ giao hàng</Text>
+      <TextInput style={styles.input} value={form.shippingAddress} onChangeText={v => update('shippingAddress', v)} placeholder="Nhập địa chỉ giao hàng" />
+
+      <Text style={styles.label}>Mã giới thiệu</Text>
+      <TextInput style={styles.input} value={form.referralCode} onChangeText={v => update('referralCode', v)} placeholder="Nhập mã giới thiệu" />
 
       <Text style={styles.label}>Địa chỉ giao hàng</Text>
       <TextInput style={styles.input} value={form.shippingAddress} onChangeText={v => update('shippingAddress', v)} placeholder="Nhập địa chỉ giao hàng" />
@@ -449,5 +547,26 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.85)',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  pickerModal: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    marginBottom: 8,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+  },
+  pickerItem: {
+    padding: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f3f4f6',
+  },
+  pickerItemText: {
+    fontSize: 16,
+    color: '#1f2937',
   },
 });

@@ -33,6 +33,10 @@ export interface AgencyRegisterRequest {
   nickname?: string;
   phone: string;
   password: string;
+  oldProvinceName?: string;
+  oldDistrictName?: string;
+  oldWardName?: string;
+  oldAddressDetail?: string;
 }
 
 export interface AgencyRequest {

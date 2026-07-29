@@ -10,6 +10,10 @@ public class AgencyDTO {
     private String taxCode;
     private String billingAddress;
     private String shippingAddress;
+    private String oldProvinceName;
+    private String oldDistrictName;
+    private String oldWardName;
+    private String oldAddressDetail;
     private String receiverName;
     private String receiverPhone;
     private String nickname;
@@ -32,6 +36,10 @@ public class AgencyDTO {
         this.taxCode = agency.getTaxCode();
         this.billingAddress = agency.getBillingAddress();
         this.shippingAddress = agency.getShippingAddress();
+        this.oldProvinceName = agency.getOldProvinceName();
+        this.oldDistrictName = agency.getOldDistrictName();
+        this.oldWardName = agency.getOldWardName();
+        this.oldAddressDetail = agency.getOldAddressDetail();
         this.receiverName = agency.getReceiverName();
         this.receiverPhone = agency.getReceiverPhone();
         this.nickname = agency.getNickname();
@@ -57,6 +65,14 @@ public class AgencyDTO {
     public void setTaxCode(String taxCode) { this.taxCode = taxCode; }
     public String getBillingAddress() { return billingAddress; }
     public void setBillingAddress(String billingAddress) { this.billingAddress = billingAddress; }
+    public String getOldProvinceName() { return oldProvinceName; }
+    public void setOldProvinceName(String oldProvinceName) { this.oldProvinceName = oldProvinceName; }
+    public String getOldDistrictName() { return oldDistrictName; }
+    public void setOldDistrictName(String oldDistrictName) { this.oldDistrictName = oldDistrictName; }
+    public String getOldWardName() { return oldWardName; }
+    public void setOldWardName(String oldWardName) { this.oldWardName = oldWardName; }
+    public String getOldAddressDetail() { return oldAddressDetail; }
+    public void setOldAddressDetail(String oldAddressDetail) { this.oldAddressDetail = oldAddressDetail; }
     public String getShippingAddress() { return shippingAddress; }
     public void setShippingAddress(String shippingAddress) { this.shippingAddress = shippingAddress; }
     public String getReceiverName() { return receiverName; }

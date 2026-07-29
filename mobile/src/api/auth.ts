@@ -50,6 +50,8 @@ export const registerApi = {
       method: 'PUT',
       body: JSON.stringify({ categoryIds, source: 'REGISTRATION' }),
     }),
+  getLocationHierarchy: () =>
+    fetchJSON<{ id: number; code: number; name: string; wards: { id: number; name: string; districtName?: string }[] }[]>('/api/locations/hierarchy'),
   submitSurveyAnswers: (agencyId: number, targetType: string, targetId: string, answers: { questionId: number; answer: string }[], context?: string) =>
     fetchJSON<{ message: string }>('/api/survey/runtime/answers', {
       method: 'POST',

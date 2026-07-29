@@ -83,6 +83,7 @@ export default function Sidebar() {
     { label: 'TK Đăng ký', href: '/registration-stats', icon: BarChart, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
     { label: 'Điều khoản nâng cấp', href: '/admin/terms/customer-upgrade', icon: FileText, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
     { label: 'Yêu cầu nâng cấp', href: '/admin/customer-upgrade', icon: ArrowUpDown, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+    { label: 'Địa chỉ', href: '/admin/address', icon: MapPin, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
     { label: 'Cài đặt', href: '/settings', icon: Settings, roles: ['ROLE_COMPANY'] },
   ];
 

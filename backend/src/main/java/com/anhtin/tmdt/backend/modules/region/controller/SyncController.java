@@ -4,11 +4,13 @@ import com.anhtin.tmdt.backend.modules.region.dto.*;
 import com.anhtin.tmdt.backend.modules.region.entity.SyncHistory;
 import com.anhtin.tmdt.backend.modules.region.repository.SyncHistoryRepository;
 import com.anhtin.tmdt.backend.modules.region.service.AddressMappingService;
+import com.anhtin.tmdt.backend.modules.region.service.ProvinceMappingService;
 import com.anhtin.tmdt.backend.modules.region.service.RegionSyncService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -26,6 +28,9 @@ public class SyncController {
 
     @Autowired
     private AddressMappingService mappingService;
+
+    @Autowired
+    private ProvinceMappingService provinceMappingService;
 
     /**
      * Trigger đồng bộ dữ liệu địa chính từ API ngoài.
@@ -113,5 +118,37 @@ public class SyncController {
     public Map<String, String> createMapping(@RequestBody MapWardRequest request) {
         mappingService.createMapping(request);
         return Map.of("status", "OK", "message", "Mapping đã được tạo.");
+    }
+
+    // --- Province Mapping CRUD ---
+
+    @GetMapping("/province-mappings")
+    public List<ProvinceMappingDTO> listProvinceMappings() {
+        return provinceMappingService.getAll();
+    }
+
+    @PostMapping("/province-mappings")
+    public Map<String, Object> createProvinceMapping(@RequestBody @Valid CreateProvinceMappingRequest request) {
+        ProvinceMappingDTO dto = provinceMappingService.create(request);
+        return Map.of("status", "OK", "message", "Mapping tỉnh đã được tạo.", "data", dto);
+    }
+
+    @DeleteMapping("/province-mappings/{id}")
+    public Map<String, String> deleteProvinceMapping(@PathVariable Long id) {
+        provinceMappingService.delete(id);
+        return Map.of("status", "OK", "message", "Mapping tỉnh đã được xóa.");
+    }
+
+    // --- Ward Mapping CRUD ---
+
+    @GetMapping("/ward-mappings")
+    public List<WardMappingDTO> listWardMappings() {
+        return mappingService.getAllWardMappings();
+    }
+
+    @DeleteMapping("/ward-mappings/{id}")
+    public Map<String, String> deleteWardMapping(@PathVariable Long id) {
+        mappingService.deleteWardMapping(id);
+        return Map.of("status", "OK", "message", "Mapping phường đã được xóa.");
     }
 }

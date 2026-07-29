@@ -6,12 +6,14 @@ import Main from '@/components/Main';
 import { addressApi, SyncStatusDTO, SyncHistoryDTO } from '@/modules/address/addressApi';
 import AddressConvertTool from '@/modules/address/AddressConvertTool';
 import AddressMappingTool from '@/modules/address/AddressMappingTool';
+import ProvinceMappingTool from '@/modules/address/ProvinceMappingTool';
+import WardMappingTool from '@/modules/address/WardMappingTool';
 import PageHeader from '@/components/ui/PageHeader';
 import GlassCard from '@/components/ui/GlassCard';
 import Badge from '@/components/ui/Badge';
-import { RefreshCw, History, ArrowLeftRight, Map, Loader2, CheckCircle, XCircle, Clock } from 'lucide-react';
+import { RefreshCw, History, ArrowLeftRight, Map, Building2, Layers, Loader2, CheckCircle, XCircle, Clock } from 'lucide-react';
 
-type Tab = 'sync' | 'convert' | 'map';
+type Tab = 'sync' | 'convert' | 'map' | 'province-map' | 'ward-map';
 
 export default function AdminAddressPage() {
   const [activeTab, setActiveTab] = useState<Tab>('sync');
@@ -133,6 +135,28 @@ export default function AdminAddressPage() {
             }}
           >
             <Map size={18} /> Map phường
+          </button>
+          <button
+            onClick={() => setActiveTab('province-map')}
+            style={{
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'province-map' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'province-map' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, transition: 'all 0.3s',
+            }}
+          >
+            <Building2 size={18} /> Map tỉnh
+          </button>
+          <button
+            onClick={() => setActiveTab('ward-map')}
+            style={{
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'ward-map' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'ward-map' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, transition: 'all 0.3s',
+            }}
+          >
+            <Layers size={18} /> DS mapping phường
           </button>
         </div>
 
@@ -268,6 +292,33 @@ export default function AdminAddressPage() {
                 Chọn phường cũ và map với phường mới tương ứng. Dùng nút gợi ý để tìm phường mới nhanh hơn.
               </p>
               <AddressMappingTool />
+            </GlassCard>
+          </div>
+        )}
+        {activeTab === 'province-map' && (
+          <div style={{ padding: '0 24px' }}>
+            <GlassCard style={{ padding: 32 }}>
+              <h3 style={{ margin: '0 0 20px', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Building2 size={20} style={{ color: 'var(--accent)' }} /> Map tỉnh cũ → tỉnh mới
+              </h3>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: 24 }}>
+                Quản lý mapping giữa tỉnh cũ (Legacy, 63 tỉnh) và tỉnh mới (Current, 34 tỉnh).
+                Mapping tự động được tạo khi đồng bộ nếu mã tỉnh trùng khớp.
+              </p>
+              <ProvinceMappingTool />
+            </GlassCard>
+          </div>
+        )}
+        {activeTab === 'ward-map' && (
+          <div style={{ padding: '0 24px' }}>
+            <GlassCard style={{ padding: 32 }}>
+              <h3 style={{ margin: '0 0 20px', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Layers size={20} style={{ color: 'var(--accent)' }} /> Danh sách mapping phường
+              </h3>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: 24 }}>
+                Xem và quản lý mapping giữa phường cũ (Legacy) và phường mới (Current).
+              </p>
+              <WardMappingTool />
             </GlassCard>
           </div>
         )}

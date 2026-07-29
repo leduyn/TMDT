@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { addressApi, AddressConvertResponse, CandidateLegacyWard, EntityAddressMappingRequest } from './addressApi';
+import { addressApi, AddressConvertResponse, CandidateLegacyWard, CurrentRegionDTO, EntityAddressMappingRequest } from './addressApi';
 import { customerApi, CustomerDTO } from '@/modules/customer/customerApi';
 import { agencyApi, AgencyDTO } from '@/modules/agency/agencyApi';
 import { ArrowLeftRight, Loader2, CheckCircle, XCircle, ChevronDown, Save, Building2, Users, Search, MapPin } from 'lucide-react';
@@ -13,6 +13,7 @@ export default function AddressConvertTool() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [selectedLegacyWard, setSelectedLegacyWard] = useState<CandidateLegacyWard | null>(null);
+  const [selectedCurrentWard, setSelectedCurrentWard] = useState<CurrentRegionDTO | null>(null);
 
   // Search suggestions state
   const [suggestions, setSuggestions] = useState<import('./addressApi').UnifiedSuggestionDTO[]>([]);
@@ -53,8 +54,12 @@ export default function AddressConvertTool() {
 
   const handleSelectSuggestion = (s: import('./addressApi').UnifiedSuggestionDTO) => {
     setShowSuggestions(false);
-    // Fill the input with the selected address
-    setInputAddress(s.fullAddress);
+    // Fill the input with structured address (housenumber, street, subdistrict, district, province)
+    if (s.source === 'geojson' && s.structuredAddress) {
+      setInputAddress(s.structuredAddress);
+    } else {
+      setInputAddress(s.fullAddress);
+    }
     // If it has direct conversion result, skip convert and go straight to save
     setResult({
       originalAddress: s.fullAddress,
@@ -82,6 +87,12 @@ export default function AddressConvertTool() {
 
   const [selectedLat, setSelectedLat] = useState<number | null>(null);
   const [selectedLon, setSelectedLon] = useState<number | null>(null);
+
+  // Check GeoJSON status on mount
+  const [geoJsonStatus, setGeoJsonStatus] = useState<{ loaded: boolean; featureCount: number; loadError: string } | null>(null);
+  useEffect(() => {
+    addressApi.getGeoJsonStatus().then(setGeoJsonStatus).catch(() => {});
+  }, []);
 
   const handleSaveAddress = async () => {
     if (!result || !result.success) return;
@@ -218,6 +229,7 @@ export default function AddressConvertTool() {
     setError('');
     setLoading(true);
     setSelectedLegacyWard(null);
+    setSelectedCurrentWard(null);
     try {
       const res = await addressApi.convert({ address: inputAddress, direction });
       setResult(res);
@@ -237,6 +249,7 @@ export default function AddressConvertTool() {
     setDirection(prev => prev === 'LEGACY_TO_CURRENT' ? 'CURRENT_TO_LEGACY' : 'LEGACY_TO_CURRENT');
     setResult(null);
     setSelectedLegacyWard(null);
+    setSelectedCurrentWard(null);
   };
 
   const handleSelectLegacyWard = (ward: CandidateLegacyWard) => {
@@ -249,6 +262,18 @@ export default function AddressConvertTool() {
         targetDistrict: ward.districtName,
         targetDistrictCode: ward.districtCode,
         convertedAddress: buildConvertedAddress(result.originalAddress, ward),
+      });
+    }
+  };
+
+  const handleSelectCurrentWard = (ward: CurrentRegionDTO) => {
+    setSelectedCurrentWard(ward);
+    if (result) {
+      setResult({
+        ...result,
+        targetWard: ward.name,
+        targetWardCode: ward.code,
+        convertedAddress: buildConvertedAddressFromCurrentWard(result.originalAddress, ward),
       });
     }
   };
@@ -270,10 +295,30 @@ export default function AddressConvertTool() {
     return parts.join(', ');
   };
 
+  const buildConvertedAddressFromCurrentWard = (originalAddress: string, ward: CurrentRegionDTO): string => {
+    // Current system has no district: street + ward + province
+    const parts: string[] = [];
+    if (result?.convertedAddress) {
+      const existing = result.convertedAddress;
+      const commaIdx = existing.indexOf(',');
+      if (commaIdx > 0) {
+        parts.push(existing.substring(0, commaIdx).trim());
+      }
+    }
+    parts.push(ward.name);
+    if (result?.targetProvince) parts.push(result.targetProvince);
+    return parts.join(', ');
+  };
+
   const hasCandidates = direction === 'CURRENT_TO_LEGACY' &&
     result?.success &&
     result.candidateLegacyWards &&
     result.candidateLegacyWards.length > 1;
+
+  const hasCurrentCandidates = direction === 'LEGACY_TO_CURRENT' &&
+    result?.success &&
+    result.candidateCurrentWards &&
+    result.candidateCurrentWards.length > 0;
 
   return (
     <div>
@@ -339,6 +384,18 @@ export default function AddressConvertTool() {
         </button>
       </div>
 
+      {/* GeoJSON status indicator */}
+      {geoJsonStatus && !geoJsonStatus.loaded && (
+        <div style={{
+          marginBottom: 16, padding: '8px 12px', borderRadius: 8,
+          background: 'rgba(245,158,11,0.1)', color: '#f59e0b',
+          fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 6,
+        }}>
+          <span>⚠</span>
+          <span>Dữ liệu bản đồ (GeoJSON) chưa được tải: {geoJsonStatus.loadError || `Đã tải ${geoJsonStatus.featureCount} mục`}</span>
+        </div>
+      )}
+
       {/* Suggestions list */}
       {showSuggestions && (
         <div style={{ marginBottom: 16 }}>
@@ -351,7 +408,16 @@ export default function AddressConvertTool() {
               background: 'rgba(255,255,255,0.03)',
               textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.9rem',
             }}>
-              {searchingSuggestions ? 'Đang tìm...' : 'Không tìm thấy kết quả'}
+              {searchingSuggestions ? 'Đang tìm...' : (
+                <div>
+                  <div>Không tìm thấy kết quả</div>
+                  {geoJsonStatus && !geoJsonStatus.loaded && (
+                    <div style={{ marginTop: 8, fontSize: '0.8rem', color: '#f59e0b' }}>
+                      ⚠ GeoJSON chưa được tải ({geoJsonStatus.featureCount} entries, lỗi: {geoJsonStatus.loadError || 'không rõ'})
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -465,6 +531,55 @@ export default function AddressConvertTool() {
               </div>
             )}
           </div>
+
+          {/* Candidate Current Ward Selector */}
+          {hasCurrentCandidates && (
+            <div style={{
+              marginTop: 16, padding: 16, borderRadius: 12,
+              background: 'rgba(16,185,129,0.06)',
+              border: '1px solid rgba(16,185,129,0.15)',
+            }}>
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10,
+                fontWeight: 600, fontSize: '0.9rem', color: '#10b981',
+              }}>
+                <ChevronDown size={16} />
+                Chọn phường mới (có {result.candidateCurrentWards!.length} phường tương ứng)
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {result.candidateCurrentWards!.map((ward) => (
+                  <div
+                    key={ward.code}
+                    onClick={() => handleSelectCurrentWard(ward)}
+                    style={{
+                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      padding: '10px 14px', borderRadius: 10, cursor: 'pointer',
+                      background: selectedCurrentWard?.code === ward.code
+                        ? 'rgba(16,185,129,0.15)'
+                        : 'rgba(255,255,255,0.6)',
+                      border: selectedCurrentWard?.code === ward.code
+                        ? '2px solid #10b981'
+                        : '1px solid var(--border)',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div>
+                      <div style={{
+                        fontWeight: selectedCurrentWard?.code === ward.code ? 700 : 500,
+                        fontSize: '0.9rem',
+                        color: selectedCurrentWard?.code === ward.code ? '#10b981' : 'var(--text)',
+                      }}>
+                        {ward.name}
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                        {ward.divisionType || 'Phường'} • code: {ward.code}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Candidate Legacy Ward Selector */}
           {hasCandidates && (

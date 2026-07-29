@@ -11,13 +11,15 @@ import SearchActionHeader from '@/components/ui/SearchActionHeader';
 import DataTable, { Column } from '@/components/ui/DataTable';
 import Badge from '@/components/ui/Badge';
 import { regionApi, BusinessRegionDTO, BusinessRegionRequest, ProvinceDTO, WardDTO } from '@/lib/api';
-import { MapPin, Plus, Edit2, Trash2, X, Map, RefreshCw } from 'lucide-react';
+import { MapPin, Plus, Edit2, Trash2, X, Map, RefreshCw, Layers } from 'lucide-react';
 import LocationSelector from '@/modules/region/LocationSelector';
+import LocationManagementTab from '@/modules/region/LocationManagementTab';
 import Pagination from '@/components/ui/Pagination';
 
 export default function RegionManagementPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
+  const [tab, setTab] = useState<'business' | 'admin'>('business');
   const [regions, setRegions] = useState<BusinessRegionDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -26,6 +28,10 @@ export default function RegionManagementPage() {
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRegion, setEditingRegion] = useState<BusinessRegionDTO | null>(null);
+  
+  // Sync state
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<string>('');
   
   // Form State
   const [formData, setFormData] = useState<BusinessRegionRequest>({
@@ -111,22 +117,60 @@ export default function RegionManagementPage() {
   };
 
   const handleSyncProvinces = async () => {
+    setSyncStatus('Đang đồng bộ tỉnh/thành...');
     try {
-      const res = await regionApi.syncProvinces();
-      setNotification({ isOpen: true, title: 'Đang đồng bộ', message: res.message || 'Quá trình đồng bộ tỉnh thành đã bắt đầu', type: 'info' });
+      await regionApi.syncProvinces(true);
+      setNotification({ isOpen: true, title: 'Hoàn tất', message: 'Đã đồng bộ tỉnh/thành thành công.', type: 'success' });
     } catch (error: any) {
-      setNotification({ isOpen: true, title: 'Lỗi', message: error.message || 'Không thể đồng bộ', type: 'error' });
+      setNotification({ isOpen: true, title: 'Lỗi', message: error.message || 'Không thể đồng bộ tỉnh/thành', type: 'error' });
+    } finally {
+      setSyncStatus('');
     }
   };
 
-
-
   const handleSyncWards = async () => {
+    setSyncStatus('Đang đồng bộ phường/xã...');
     try {
-      const res = await regionApi.syncWards();
-      setNotification({ isOpen: true, title: 'Đang đồng bộ', message: res.message || 'Quá trình đồng bộ phường xã đã bắt đầu', type: 'info' });
+      await regionApi.syncWards(true);
+      setNotification({ isOpen: true, title: 'Hoàn tất', message: 'Đã đồng bộ phường/xã thành công.', type: 'success' });
     } catch (error: any) {
-      setNotification({ isOpen: true, title: 'Lỗi', message: error.message || 'Không thể đồng bộ', type: 'error' });
+      setNotification({ isOpen: true, title: 'Lỗi', message: error.message || 'Không thể đồng bộ phường/xã', type: 'error' });
+    } finally {
+      setSyncStatus('');
+    }
+  };
+
+  const handleSyncDistricts = async () => {
+    setSyncStatus('Đang đồng bộ quận/huyện (nền)...');
+    try {
+      await regionApi.syncDistricts(false);
+      setNotification({ isOpen: true, title: 'Đã khởi tạo', message: 'Đồng bộ quận/huyện đã bắt đầu trong nền. Tải lại sau vài phút.', type: 'success' });
+    } catch (error: any) {
+      setNotification({ isOpen: true, title: 'Lỗi', message: error.message || 'Không thể đồng bộ quận/huyện', type: 'error' });
+    } finally {
+      setSyncStatus('');
+    }
+  };
+
+  const handleSyncAll = async () => {
+    setSyncLoading(true);
+    try {
+      setSyncStatus('Bước 1/3: Tỉnh/thành...');
+      await regionApi.syncProvinces(true);
+
+      setSyncStatus('Bước 2/3: Phường/xã (nền)...');
+      regionApi.syncWards(false).catch(e => console.error('syncWards bg error:', e));
+      await new Promise(r => setTimeout(r, 500));
+
+      setSyncStatus('Bước 3/3: Quận/huyện (nền)...');
+      regionApi.syncDistricts(false).catch(e => console.error('syncDistricts bg error:', e));
+
+      setNotification({ isOpen: true, title: 'Đã khởi tạo', message: 'Đồng bộ Tỉnh/TP xong. Phường/Xã và Quận/Huyện đang chạy nền. Tải lại sau vài phút.', type: 'success' });
+    } catch (error: any) {
+      setNotification({ isOpen: true, title: 'Lỗi', message: error.message || 'Đồng bộ thất bại', type: 'error' });
+    } finally {
+      setSyncLoading(false);
+      setSyncStatus('');
     }
   };
 
@@ -211,25 +255,61 @@ export default function RegionManagementPage() {
       <Navbar />
       <Main>
         <PageHeader 
-          title="Khu vực Kinh doanh" 
-          subtitle="Quản lý và phân bổ các tỉnh/thành phố theo vùng miền"
-          icon="MapPin"
+          title={tab === 'business' ? 'Khu vực Kinh doanh' : 'Địa giới Hành chính'}
+          subtitle={tab === 'business' ? 'Quản lý và phân bổ các tỉnh/thành phố theo vùng miền' : 'Quản lý tỉnh/TP, quận/huyện, phường/xã'}
+          icon={tab === 'business' ? 'MapPin' : 'Map'}
         />
 
-        <SearchActionHeader 
+        {/* Tab bar */}
+        <div style={{ display: 'flex', gap: 0, marginBottom: 20, borderBottom: '1px solid var(--border)' }}>
+          <button onClick={() => setTab('business')} style={{
+            padding: '10px 20px', border: 'none', background: 'none', cursor: 'pointer',
+            fontSize: '0.9rem', fontWeight: tab === 'business' ? 600 : 400,
+            color: tab === 'business' ? 'var(--accent)' : 'var(--text-muted)',
+            borderBottom: tab === 'business' ? '2px solid var(--accent)' : '2px solid transparent',
+            display: 'flex', alignItems: 'center', gap: 6, transition: 'all 0.15s',
+          }}>
+            <MapPin size={16} /> Khu vực Kinh doanh
+          </button>
+          <button onClick={() => setTab('admin')} style={{
+            padding: '10px 20px', border: 'none', background: 'none', cursor: 'pointer',
+            fontSize: '0.9rem', fontWeight: tab === 'admin' ? 600 : 400,
+            color: tab === 'admin' ? 'var(--accent)' : 'var(--text-muted)',
+            borderBottom: tab === 'admin' ? '2px solid var(--accent)' : '2px solid transparent',
+            display: 'flex', alignItems: 'center', gap: 6, transition: 'all 0.15s',
+          }}>
+            <Layers size={16} /> Địa giới Hành chính
+          </button>
+        </div>
+
+        {tab === 'business' && (
+          <>
+          <SearchActionHeader 
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           placeholder="Tìm kiếm theo mã hoặc tên khu vực..."
           actions={
             <div style={{ display: 'flex', gap: 12 }}>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button onClick={handleSyncProvinces} className="btn-outline" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px' }} title="Đồng bộ Tỉnh/TP từ API v2">
-                  <RefreshCw size={18} /> Đồng bộ Tỉnh/TP
+                <button onClick={handleSyncAll} className="btn-primary" disabled={syncLoading} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px' }}>
+                  {syncLoading ? <span className="spinner" style={{ width: 16, height: 16 }} /> : <RefreshCw size={18} />}
+                  {syncLoading ? 'Đang đồng bộ...' : 'Đồng bộ tất cả'}
                 </button>
-                <button onClick={handleSyncWards} className="btn-outline" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px' }} title="Đồng bộ Phường/Xã từ API v2">
-                  <RefreshCw size={18} /> Đồng bộ Xã/Phường
+                <button onClick={handleSyncProvinces} className="btn-outline" disabled={syncLoading} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px' }} title="Đồng bộ Tỉnh/TP từ API v2">
+                  <RefreshCw size={18} /> Tỉnh/TP
+                </button>
+                <button onClick={handleSyncWards} className="btn-outline" disabled={syncLoading} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px' }} title="Đồng bộ Phường/Xã từ API v2">
+                  <RefreshCw size={18} /> Xã/Phường
+                </button>
+                <button onClick={handleSyncDistricts} className="btn-outline" disabled={syncLoading} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px' }} title="Đồng bộ Quận/Huyện từ API v2">
+                  <RefreshCw size={18} /> Quận/Huyện
                 </button>
               </div>
+              {syncStatus && (
+                <div style={{ fontSize: '0.85rem', color: 'var(--accent)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="spinner" style={{ width: 14, height: 14 }} /> {syncStatus}
+                </div>
+              )}
               <button onClick={handleOpenCreate} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Plus size={18} /> Thêm khu vực
               </button>
@@ -246,6 +326,10 @@ export default function RegionManagementPage() {
           totalPages={totalPages}
           onPageChange={setPage}
         />
+        </>
+        )}
+
+        {tab === 'admin' && <LocationManagementTab />}
       </Main>
 
       {/* Modal Form */}

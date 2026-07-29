@@ -15,6 +15,10 @@ public class AgencyRegisterRequest {
     private String taxCode;
     private String billingAddress;
     private String shippingAddress;
+    private String oldProvinceName;
+    private String oldDistrictName;
+    private String oldWardName;
+    private String oldAddressDetail;
     private String receiverName;
     private String receiverPhone;
     private String nickname;
@@ -43,6 +47,14 @@ public class AgencyRegisterRequest {
     public void setTaxCode(String taxCode) { this.taxCode = taxCode; }
     public String getBillingAddress() { return billingAddress; }
     public void setBillingAddress(String billingAddress) { this.billingAddress = billingAddress; }
+    public String getOldProvinceName() { return oldProvinceName; }
+    public void setOldProvinceName(String oldProvinceName) { this.oldProvinceName = oldProvinceName; }
+    public String getOldDistrictName() { return oldDistrictName; }
+    public void setOldDistrictName(String oldDistrictName) { this.oldDistrictName = oldDistrictName; }
+    public String getOldWardName() { return oldWardName; }
+    public void setOldWardName(String oldWardName) { this.oldWardName = oldWardName; }
+    public String getOldAddressDetail() { return oldAddressDetail; }
+    public void setOldAddressDetail(String oldAddressDetail) { this.oldAddressDetail = oldAddressDetail; }
     public String getShippingAddress() { return shippingAddress; }
     public void setShippingAddress(String shippingAddress) { this.shippingAddress = shippingAddress; }
     public String getReceiverName() { return receiverName; }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { agencyApi, surveyApi } from '@/lib/api';
 import NotificationModal from '@/components/NotificationModal';
+import CascadeAddressSelect from '@/modules/address/CascadeAddressSelect';
 import { HelpCircle, Layers, Check, ChevronRight } from 'lucide-react';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
@@ -39,9 +40,20 @@ export default function RegisterPage() {
   // Steps 2-3: survey
   const [categoryQuestions, setCategoryQuestions] = useState<{ categoryId: number; categoryName: string; questions: any[] }[]>([]);
   const [globalQuestions, setGlobalQuestions] = useState<any[]>([]);
+
+  // Cascade address state (new)
+  const [cascadeAddr, setCascadeAddr] = useState({ province: '', ward: '', detail: '', provinceCode: undefined as number | undefined, wardCode: undefined as number | undefined });
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [surveyLoading, setSurveyLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const buildBillingAddress = () => {
+    const parts: string[] = [];
+    if (cascadeAddr.detail) parts.push(cascadeAddr.detail);
+    if (cascadeAddr.ward) parts.push(cascadeAddr.ward);
+    if (cascadeAddr.province) parts.push(cascadeAddr.province);
+    return parts.join(', ');
+  };
 
   const [modal, setModal] = useState<{ isOpen: boolean; title: string; message: string; type: 'success' | 'error' }>({
     isOpen: false, title: '', message: '', type: 'info' as any
@@ -74,11 +86,14 @@ export default function RegisterPage() {
         code: form.code, name: form.name, phone: form.phone, password: form.password,
         representativeName: form.representativeName || undefined,
         taxCode: form.taxCode || undefined,
-        billingAddress: form.billingAddress || undefined,
+        billingAddress: form.billingAddress || buildBillingAddress() || undefined,
         shippingAddress: form.shippingAddress || undefined,
         receiverName: form.receiverName || undefined,
         receiverPhone: form.receiverPhone || undefined,
-        nickname: form.nickname || undefined
+        nickname: form.nickname || undefined,
+        oldProvinceName: cascadeAddr.province || undefined,
+        oldWardName: cascadeAddr.ward || undefined,
+        oldAddressDetail: cascadeAddr.detail || undefined,
       });
       if (result && result.id) {
         setAgencyId(result.id);
@@ -285,10 +300,10 @@ export default function RegisterPage() {
               <label className="form-label" htmlFor="reg-ship">Địa chỉ nhận hàng</label>
               <input id="reg-ship" className="input-field" type="text" placeholder="Địa chỉ giao hàng" value={form.shippingAddress} onChange={update('shippingAddress')} />
             </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="reg-bill">Địa chỉ xuất hóa đơn</label>
-              <input id="reg-bill" className="input-field" type="text" placeholder="Địa chỉ trên hóa đơn" value={form.billingAddress} onChange={update('billingAddress')} />
-            </div>
+            <CascadeAddressSelect
+              onAddressChange={(addr) => setCascadeAddr(addr)}
+              defaultValues={{ detail: cascadeAddr.detail }}
+            />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div className="form-group">
                 <label className="form-label" htmlFor="reg-rec-name">Người nhận hàng</label>

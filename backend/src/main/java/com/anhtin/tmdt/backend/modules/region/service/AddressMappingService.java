@@ -4,6 +4,7 @@ import com.anhtin.tmdt.backend.modules.region.cache.RegionCacheManager;
 import com.anhtin.tmdt.backend.modules.region.dto.MapWardRequest;
 import com.anhtin.tmdt.backend.modules.region.dto.CurrentRegionDTO;
 import com.anhtin.tmdt.backend.modules.region.dto.UnmappedLegacyWardDTO;
+import com.anhtin.tmdt.backend.modules.region.dto.WardMappingDTO;
 import com.anhtin.tmdt.backend.modules.region.entity.*;
 import com.anhtin.tmdt.backend.modules.region.repository.*;
 import com.anhtin.tmdt.backend.modules.region.engine.AddressNormalizer;
@@ -122,6 +123,42 @@ public class AddressMappingService {
         wm.setLegacyWard(legacyWard);
         wm.setCurrentWard(currentWard);
         wardMappingRepository.save(wm);
+    }
+
+    public List<WardMappingDTO> getAllWardMappings() {
+        return wardMappingRepository.findAll().stream()
+            .map(this::toWardMappingDTO)
+            .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public void deleteWardMapping(Long id) {
+        WardMapping mapping = wardMappingRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy ward mapping với id " + id));
+        mapping.setDeletedAt(java.time.LocalDateTime.now());
+        wardMappingRepository.save(mapping);
+        cacheManager.reload();
+    }
+
+    private WardMappingDTO toWardMappingDTO(WardMapping wm) {
+        WardMappingDTO dto = new WardMappingDTO();
+        dto.setId(wm.getId());
+        if (wm.getLegacyWard() != null) {
+            dto.setLegacyWardCode(wm.getLegacyWard().getCode());
+            dto.setLegacyWardName(wm.getLegacyWard().getName());
+            dto.setLegacyDivisionType(wm.getLegacyWard().getDivisionType());
+        }
+        if (wm.getCurrentWard() != null) {
+            dto.setCurrentWardCode(wm.getCurrentWard().getCode());
+            dto.setCurrentWardName(wm.getCurrentWard().getName());
+            dto.setCurrentDivisionType(wm.getCurrentWard().getDivisionType());
+            if (wm.getCurrentWard().getProvince() != null) {
+                dto.setCurrentProvinceName(wm.getCurrentWard().getProvince().getName());
+                dto.setCurrentProvinceCode(wm.getCurrentWard().getProvince().getCode());
+            }
+        }
+        dto.setCreatedAt(wm.getCreatedAt());
+        return dto;
     }
 
     private record ScoredSuggestion(double score, CurrentWard ward) {}

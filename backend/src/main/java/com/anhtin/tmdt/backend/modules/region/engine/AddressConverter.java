@@ -3,12 +3,15 @@ package com.anhtin.tmdt.backend.modules.region.engine;
 import com.anhtin.tmdt.backend.modules.region.cache.RegionCacheManager;
 import com.anhtin.tmdt.backend.modules.region.dto.AddressConvertResponse;
 import com.anhtin.tmdt.backend.modules.region.dto.CandidateLegacyWardDTO;
+import com.anhtin.tmdt.backend.modules.region.dto.CurrentRegionDTO;
 import com.anhtin.tmdt.backend.modules.region.entity.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Component
 public class AddressConverter {
@@ -31,13 +34,19 @@ public class AddressConverter {
         }
 
         String normalizedText = normalizer.normalize(addressText);
-        AddressParser.ParsedAddress parsed = parser.parse(normalizedText);
 
         boolean isLegacyToCurrent = "LEGACY_TO_CURRENT".equalsIgnoreCase(direction);
 
         if (isLegacyToCurrent) {
-            return convertLegacyToCurrent(parsed, addressText);
+            String[] rawParts = normalizedText.split(",");
+            String[] parts = new String[rawParts.length];
+            for (int i = 0; i < rawParts.length; i++) {
+                parts[i] = rawParts[i].trim();
+            }
+            AddressParser.ParsedAddress identified = parser.identifyByCrossTable(parts);
+            return convertLegacyToCurrent(identified, addressText);
         } else {
+            AddressParser.ParsedAddress parsed = parser.parse(normalizedText);
             return convertCurrentToLegacy(parsed, addressText);
         }
     }
@@ -46,11 +55,42 @@ public class AddressConverter {
         AddressConvertResponse response = new AddressConvertResponse();
         response.setOriginalAddress(rawAddress);
 
+        System.out.println("[AddressConverter] === convertLegacyToCurrent ===");
+        System.out.println("[AddressConverter] Parsed: province=\"" + parsed.getProvince()
+            + "\", district=\"" + parsed.getDistrict()
+            + "\", ward=\"" + parsed.getWard()
+            + "\", street=\"" + parsed.getStreetAddress() + "\"");
+        System.out.println("[AddressConverter] LegacyProvinces in cache: " + cacheManager.getLegacyProvincesList().size());
+        System.out.println("[AddressConverter] CurrentProvinces in cache: " + cacheManager.getCurrentProvincesList().size());
+        System.out.println("[AddressConverter] LegacyDistricts in cache: " + cacheManager.getLegacyDistrictsList().size());
+        System.out.println("[AddressConverter] LegacyWards in cache: " + cacheManager.getLegacyWardsList().size());
+
         // 1. Find legacy province
         LegacyProvince legacyProvince = findBestLegacyProvince(parsed.getProvince());
+        System.out.println("[AddressConverter] findBestLegacyProvince(\"" + parsed.getProvince() + "\") = "
+            + (legacyProvince != null ? legacyProvince.getName() + " (code=" + legacyProvince.getCode() + ")" : "null"));
+
+        // If legacy province not found, try finding current province directly from parsed text
         if (legacyProvince == null) {
-            response.setSuccess(false);
-            response.setMessage("Không tìm thấy Tỉnh/Thành phố cũ phù hợp.");
+            CurrentProvince cp = findBestCurrentProvince(parsed.getProvince());
+            if (cp != null) {
+                response.setSuccess(true);
+                response.setTargetProvince(cp.getName());
+                response.setTargetProvinceCode(cp.getCode());
+                response.setConvertedAddress(rawAddress);
+                response.setMessage("Chuyển đổi một phần: tìm thấy Tỉnh/Thành phố trong hệ thống mới.");
+                response.setOriginalProvince(parsed.getProvince());
+                response.setOriginalDistrict(parsed.getDistrict());
+                response.setOriginalWard(parsed.getWard());
+                return response;
+            }
+            // Both lookups failed — return parsed text as-is
+            response.setSuccess(true);
+            response.setConvertedAddress(rawAddress);
+            response.setMessage("Chuyển đổi một phần: không xác định được đơn vị hành chính trong cơ sở dữ liệu. Địa chỉ được giữ nguyên.");
+            response.setOriginalProvince(parsed.getProvince());
+            response.setOriginalDistrict(parsed.getDistrict());
+            response.setOriginalWard(parsed.getWard());
             return response;
         }
 
@@ -59,8 +99,12 @@ public class AddressConverter {
         String districtText = parsed.getDistrict();
 
         LegacyDistrict legacyDistrict = findBestLegacyDistrict(districtText, legacyProvince.getId());
+        System.out.println("[AddressConverter] findBestLegacyDistrict(district=\"" + districtText + "\") = "
+            + (legacyDistrict != null ? legacyDistrict.getName() : "null"));
         if (legacyDistrict == null && !wardText.isEmpty()) {
             legacyDistrict = findBestLegacyDistrict(wardText, legacyProvince.getId());
+            System.out.println("[AddressConverter] findBestLegacyDistrict(ward=\"" + wardText + "\") = "
+                + (legacyDistrict != null ? legacyDistrict.getName() : "null"));
         }
         if (legacyDistrict == null && !wardText.isEmpty()) {
             LegacyWard foundWard = findBestLegacyWardAcrossDistricts(wardText, legacyProvince.getId());
@@ -80,8 +124,12 @@ public class AddressConverter {
         LegacyWard legacyWard = null;
         if (legacyDistrict != null) {
             legacyWard = findBestLegacyWard(wardText, legacyDistrict.getId());
+            System.out.println("[AddressConverter] findBestLegacyWard(ward=\"" + wardText + "\") = "
+                + (legacyWard != null ? legacyWard.getName() : "null"));
             if (legacyWard == null && !districtText.isEmpty() && !districtText.equals(wardText)) {
                 legacyWard = findBestLegacyWard(districtText, legacyDistrict.getId());
+                System.out.println("[AddressConverter] findBestLegacyWard(district=\"" + districtText + "\") = "
+                    + (legacyWard != null ? legacyWard.getName() : "null"));
             }
             if (legacyWard == null) {
                 String bestWardText = wardText.toLowerCase().contains("phuong") ? wardText : districtText;
@@ -100,23 +148,181 @@ public class AddressConverter {
         // 4. LegacyProvince -> CurrentProvince
         CurrentProvince currentProvince = null;
         List<Long> currProvCodes = cacheManager.getProvinceLegacyToCurrent().get(legacyProvince.getCode());
-        if (currProvCodes != null && !currProvCodes.isEmpty()) {
+        boolean hasProvinceMapping = currProvCodes != null && !currProvCodes.isEmpty();
+        System.out.println("[AddressConverter] Province mapping for code " + legacyProvince.getCode() + ": " + currProvCodes);
+        if (hasProvinceMapping) {
             currentProvince = cacheManager.getCurrentProvincesByCode().get(currProvCodes.get(0));
+            System.out.println("[AddressConverter] currentProvince from mapping: "
+                + (currentProvince != null ? currentProvince.getName() : "null"));
         }
         if (currentProvince == null) {
             currentProvince = findBestCurrentProvince(legacyProvince.getName());
-        }
-
-    // 5. LegacyWard -> CurrentWard (via mapping table only — DO NOT fuzzy match by name)
-        CurrentWard currentWard = null;
-        if (legacyWard != null) {
-            List<Long> currWardCodes = cacheManager.getWardLegacyToCurrent().get(legacyWard.getCode());
-            if (currWardCodes != null && !currWardCodes.isEmpty()) {
-                currentWard = cacheManager.getCurrentWardsByCode().get(currWardCodes.get(0));
+            System.out.println("[AddressConverter] currentProvince from findBestCurrentProvince(\"" + legacyProvince.getName() + "\"): "
+                + (currentProvince != null ? currentProvince.getName() : "null"));
+            // Verify bidirectional mapping: the matched current province must also map back to this legacy province
+            if (currentProvince != null) {
+                List<Long> backMap = cacheManager.getProvinceCurrentToLegacy().get(currentProvince.getCode());
+                if (backMap == null || !backMap.contains(legacyProvince.getCode())) {
+                    System.out.println("[AddressConverter] Fuzzy province match rejected: no bidirectional mapping. "
+                        + "Legacy \"" + legacyProvince.getName() + "\"(" + legacyProvince.getCode()
+                        + ") -> Current \"" + currentProvince.getName() + "\"(" + currentProvince.getCode() + ")");
+                    currentProvince = null;
+                }
             }
         }
 
-        // 6. Set original (legacy) parsed fields
+        // 5. Try to infer current province via legacy ward's mapping (only if province-level mapping exists)
+        if (currentProvince == null && hasProvinceMapping && legacyWard != null) {
+            List<Long> currWardCodes = cacheManager.getWardLegacyToCurrent().get(legacyWard.getCode());
+            System.out.println("[AddressConverter] Trying to infer province via ward mapping for code "
+                + legacyWard.getCode() + ": " + currWardCodes);
+            if (currWardCodes != null && !currWardCodes.isEmpty()) {
+                CurrentWard mappedWard = cacheManager.getCurrentWardsByCode().get(currWardCodes.get(0));
+                if (mappedWard != null && mappedWard.getProvince() != null) {
+                    currentProvince = mappedWard.getProvince();
+                    System.out.println("[AddressConverter] Inferred current province from ward mapping: "
+                        + currentProvince.getName() + " (code=" + currentProvince.getCode() + ")");
+                }
+            }
+        }
+
+        // 5b. Try to infer current province via any ward in the same district (only if province-level mapping exists)
+        if (currentProvince == null && hasProvinceMapping && legacyDistrict != null) {
+            System.out.println("[AddressConverter] Trying to infer province via district's ward mappings for districtId="
+                + legacyDistrict.getId());
+            for (LegacyWard lw : cacheManager.getLegacyWardsList()) {
+                if (lw.getDistrict() != null && lw.getDistrict().getId().equals(legacyDistrict.getId())) {
+                    List<Long> wCodes = cacheManager.getWardLegacyToCurrent().get(lw.getCode());
+                    if (wCodes != null && !wCodes.isEmpty()) {
+                        CurrentWard anyMappedWard = cacheManager.getCurrentWardsByCode().get(wCodes.get(0));
+                        if (anyMappedWard != null && anyMappedWard.getProvince() != null) {
+                            currentProvince = anyMappedWard.getProvince();
+                            System.out.println("[AddressConverter] Inferred current province from district's ward mapping: "
+                                + currentProvince.getName() + " (code=" + currentProvince.getCode() + ")");
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // If current province still not found, return legacy data as-is (fallback)
+        if (currentProvince == null) {
+            System.out.println("[AddressConverter] Current province not found in current system (v2). Returning legacy data as fallback.");
+            response.setSuccess(true);
+            response.setOriginalProvince(legacyProvince.getName());
+            response.setOriginalProvinceCode(legacyProvince.getCode());
+            if (legacyDistrict != null) {
+                response.setOriginalDistrict(legacyDistrict.getName());
+                response.setOriginalDistrictCode(legacyDistrict.getCode());
+            }
+            if (legacyWard != null) {
+                response.setOriginalWard(legacyWard.getName());
+                response.setOriginalWardCode(legacyWard.getCode());
+            }
+            response.setTargetProvince(legacyProvince.getName());
+            response.setTargetProvinceCode(legacyProvince.getCode());
+            if (legacyDistrict != null) {
+                response.setTargetDistrict(legacyDistrict.getName());
+                response.setTargetDistrictCode(legacyDistrict.getCode());
+            }
+            String formatted = parsed.getStreetAddress();
+            if (legacyWard != null) formatted += ", " + legacyWard.getName();
+            if (legacyDistrict != null) formatted += ", " + legacyDistrict.getName();
+            if (legacyProvince != null) formatted += ", " + legacyProvince.getName();
+            response.setConvertedAddress(formatted);
+            response.setLegacyFullAddress(formatted);
+            response.setMessage("Chuyển đổi một phần: tỉnh không tồn tại trong hệ thống hành chính mới. Địa chỉ được giữ nguyên theo hệ thống cũ.");
+            return response;
+        }
+
+    // 6. LegacyWard -> CurrentWard (via mapping table first; fallback to fuzzy match if no mapping)
+        CurrentWard currentWard = null;
+        if (legacyWard != null) {
+            List<Long> currWardCodes = cacheManager.getWardLegacyToCurrent().get(legacyWard.getCode());
+            System.out.println("[AddressConverter] Ward mapping for code " + legacyWard.getCode() + ": " + currWardCodes);
+            if (currWardCodes != null && !currWardCodes.isEmpty()) {
+                currentWard = cacheManager.getCurrentWardsByCode().get(currWardCodes.get(0));
+                if (currentWard != null) {
+                    System.out.println("[AddressConverter] Using mapped current ward: \""
+                        + currentWard.getName() + "\"");
+                }
+            }
+            // Fallback: fuzzy match by name within province when no mapping exists
+            if (currentWard == null) {
+                String wardSearch = normalizer.normalizeForSearch(legacyWard.getName());
+                CurrentWard best = null;
+                double bestScore = 0.0;
+                for (CurrentWard cw : cacheManager.getCurrentWardsList()) {
+                    if (cw.getProvince().getId().equals(currentProvince.getId())) {
+                        double score = fuzzyMatcher.getSimilarityScore(wardSearch, cw.getNameSearch());
+                        if (score > bestScore) {
+                            bestScore = score;
+                            best = cw;
+                        }
+                    }
+                }
+                if (bestScore >= 0.5) {
+                    currentWard = best;
+                    System.out.println("[AddressConverter] Fuzzy fallback found current ward: \""
+                        + currentWard.getName() + "\" (sim=" + bestScore + ")");
+                }
+            }
+        }
+        System.out.println("[AddressConverter] Final: legacyProvince=" + (legacyProvince != null ? legacyProvince.getName() : "null")
+            + ", legacyDistrict=" + (legacyDistrict != null ? legacyDistrict.getName() : "null")
+            + ", legacyWard=" + (legacyWard != null ? legacyWard.getName() : "null")
+            + ", currentProvince=" + (currentProvince != null ? currentProvince.getName() : "null")
+            + ", currentWard=" + (currentWard != null ? currentWard.getName() : "null"));
+
+        // 7. Build candidate current wards list from identified legacy ward's mappings
+        if (legacyDistrict != null && currentProvince != null) {
+            List<CurrentRegionDTO> candidates = new ArrayList<>();
+            Set<Long> seenCurrentCodes = new HashSet<>();
+
+            if (legacyWard != null) {
+                // Show only current wards mapped from the identified legacy ward
+                List<Long> mappedCodes = cacheManager.getWardLegacyToCurrent().get(legacyWard.getCode());
+                if (mappedCodes != null) {
+                    for (Long code : mappedCodes) {
+                        if (!seenCurrentCodes.contains(code)) {
+                            seenCurrentCodes.add(code);
+                            CurrentWard cw = cacheManager.getCurrentWardsByCode().get(code);
+                            if (cw != null && cw.getProvince().getId().equals(currentProvince.getId())) {
+                                candidates.add(new CurrentRegionDTO(
+                                    cw.getId(), cw.getCode(), cw.getName(),
+                                    cw.getCodename(), cw.getDivisionType(), cw.getNameSearch()
+                                ));
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Fallback: collect all current wards mapped from any legacy ward in the same district
+                for (LegacyWard lw : cacheManager.getLegacyWardsList()) {
+                    if (lw.getDistrict() != null && lw.getDistrict().getId().equals(legacyDistrict.getId())) {
+                        List<Long> mappedCodes = cacheManager.getWardLegacyToCurrent().get(lw.getCode());
+                        if (mappedCodes != null) {
+                            for (Long code : mappedCodes) {
+                                if (!seenCurrentCodes.contains(code)) {
+                                    seenCurrentCodes.add(code);
+                                    CurrentWard cw = cacheManager.getCurrentWardsByCode().get(code);
+                                    if (cw != null && cw.getProvince().getId().equals(currentProvince.getId())) {
+                                        candidates.add(new CurrentRegionDTO(
+                                            cw.getId(), cw.getCode(), cw.getName(),
+                                            cw.getCodename(), cw.getDivisionType(), cw.getNameSearch()
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            response.setCandidateCurrentWards(candidates);
+        }
+
+        // 9. Set original (legacy) parsed fields
         response.setOriginalProvince(legacyProvince.getName());
         response.setOriginalProvinceCode(legacyProvince.getCode());
         if (legacyDistrict != null) {
@@ -128,7 +334,14 @@ public class AddressConverter {
             response.setOriginalWardCode(legacyWard.getCode());
         }
 
-        // 7. Build response (current system: province + ward only, no district)
+        // 7. Build legacy full address from original (legacy) parsed data
+        String legacyFull = parsed.getStreetAddress();
+        if (legacyWard != null) legacyFull += ", " + legacyWard.getName();
+        if (legacyDistrict != null) legacyFull += ", " + legacyDistrict.getName();
+        if (legacyProvince != null) legacyFull += ", " + legacyProvince.getName();
+        response.setLegacyFullAddress(legacyFull);
+
+        // 8. Build response (current system: province + ward only, no district)
         return buildCurrentResponse(response, currentProvince, currentWard, parsed.getStreetAddress());
     }
 
@@ -138,9 +351,28 @@ public class AddressConverter {
 
         // 1. Find current province
         CurrentProvince currentProvince = findBestCurrentProvince(parsed.getProvince());
+
+        // If current province not found, try finding legacy province directly from parsed text
         if (currentProvince == null) {
-            response.setSuccess(false);
-            response.setMessage("Không tìm thấy Tỉnh/Thành phố hiện tại phù hợp.");
+            LegacyProvince lp = findBestLegacyProvince(parsed.getProvince());
+            if (lp != null) {
+                response.setSuccess(true);
+                response.setTargetProvince(lp.getName());
+                response.setTargetProvinceCode(lp.getCode());
+                response.setConvertedAddress(rawAddress);
+                response.setMessage("Chuyển đổi một phần: tìm thấy Tỉnh/Thành phố trong hệ thống cũ.");
+                response.setOriginalProvince(parsed.getProvince());
+                response.setOriginalDistrict(parsed.getDistrict());
+                response.setOriginalWard(parsed.getWard());
+                return response;
+            }
+            // Both lookups failed — return parsed text as-is
+            response.setSuccess(true);
+            response.setConvertedAddress(rawAddress);
+            response.setMessage("Chuyển đổi một phần: không xác định được đơn vị hành chính trong cơ sở dữ liệu. Địa chỉ được giữ nguyên.");
+            response.setOriginalProvince(parsed.getProvince());
+            response.setOriginalDistrict(parsed.getDistrict());
+            response.setOriginalWard(parsed.getWard());
             return response;
         }
 
@@ -165,8 +397,43 @@ public class AddressConverter {
         if (legacyProvince == null) {
             legacyProvince = findBestLegacyProvince(currentProvince.getName());
         }
+        // Try to infer legacy province via current ward's mapping
+        if (legacyProvince == null && currentWard != null) {
+            List<Long> legWardCodes = cacheManager.getWardCurrentToLegacy().get(currentWard.getCode());
+            System.out.println("[AddressConverter] Trying to infer legacy province via ward mapping for code "
+                + currentWard.getCode() + ": " + legWardCodes);
+            if (legWardCodes != null && !legWardCodes.isEmpty()) {
+                LegacyWard mappedWard = cacheManager.getLegacyWardsByCode().get(legWardCodes.get(0));
+                if (mappedWard != null && mappedWard.getDistrict() != null
+                    && mappedWard.getDistrict().getProvince() != null) {
+                    legacyProvince = mappedWard.getDistrict().getProvince();
+                    System.out.println("[AddressConverter] Inferred legacy province from ward mapping: "
+                        + legacyProvince.getName() + " (code=" + legacyProvince.getCode() + ")");
+                }
+            }
+        }
+        // If legacy province not found, return current data as-is (fallback)
+        if (legacyProvince == null) {
+            System.out.println("[AddressConverter] Legacy province not found in legacy system (v1). Returning current data as fallback.");
+            response.setSuccess(true);
+            response.setOriginalProvince(currentProvince.getName());
+            response.setOriginalProvinceCode(currentProvince.getCode());
+            if (currentWard != null) {
+                response.setOriginalWard(currentWard.getName());
+                response.setOriginalWardCode(currentWard.getCode());
+            }
+            response.setTargetProvince(currentProvince.getName());
+            response.setTargetProvinceCode(currentProvince.getCode());
+            String formatted = parsed.getStreetAddress();
+            if (currentWard != null) formatted += ", " + currentWard.getName();
+            if (currentProvince != null) formatted += ", " + currentProvince.getName();
+            response.setConvertedAddress(formatted);
+            response.setLegacyFullAddress(formatted);
+            response.setMessage("Chuyển đổi một phần: tỉnh không tồn tại trong hệ thống hành chính cũ. Địa chỉ được giữ nguyên theo hệ thống mới.");
+            return response;
+        }
 
-        // 4. CurrentWard -> LegacyWard (via mapping table only)
+        // 4. CurrentWard -> LegacyWard (via mapping table first, fallback to fuzzy match)
         LegacyWard legacyWard = null;
         LegacyDistrict legacyDistrict = null;
         List<CandidateLegacyWardDTO> candidateLegacyWards = new ArrayList<>();
@@ -177,7 +444,11 @@ public class AddressConverter {
                 for (Long code : legWardCodes) {
                     LegacyWard lw = cacheManager.getLegacyWardsByCode().get(code);
                     if (lw != null) {
-                        if (legacyWard == null) {
+                        // Verify the mapped legacy ward's name is similar to the current ward name
+                        String currentWardNorm = normalizer.normalizeForSearch(currentWard.getName());
+                        String legacyWardNorm = normalizer.normalizeForSearch(lw.getName());
+                        double nameSim = fuzzyMatcher.getSimilarityScore(currentWardNorm, legacyWardNorm);
+                        if (nameSim >= 0.5 && legacyWard == null) {
                             legacyWard = lw;
                         }
                         CandidateLegacyWardDTO dto = new CandidateLegacyWardDTO(
@@ -190,6 +461,26 @@ public class AddressConverter {
                         );
                         candidateLegacyWards.add(dto);
                     }
+                }
+            }
+            // Fallback: try fuzzy matching by name across all legacy wards in the province
+            if (legacyWard == null) {
+                String wardSearch = normalizer.normalizeForSearch(currentWard.getName());
+                LegacyWard best = null;
+                double bestScore = 0.0;
+                for (LegacyWard lw : cacheManager.getLegacyWardsList()) {
+                    if (lw.getDistrict().getProvince().getId().equals(legacyProvince.getId())) {
+                        double score = fuzzyMatcher.getSimilarityScore(wardSearch, lw.getNameSearch());
+                        if (score > bestScore) {
+                            bestScore = score;
+                            best = lw;
+                        }
+                    }
+                }
+                if (bestScore >= 0.5) {
+                    legacyWard = best;
+                    System.out.println("[AddressConverter] Fuzzy fallback found legacy ward: \""
+                        + legacyWard.getName() + "\" (sim=" + bestScore + ")");
                 }
             }
         }
@@ -212,22 +503,40 @@ public class AddressConverter {
         }
 
         // 7. Build response (legacy system: province + district + ward)
-        return buildLegacyResponse(response, legacyProvince, legacyDistrict, legacyWard, parsed.getStreetAddress());
+        // If legacy province not found, use current province name/code as fallback
+        if (legacyProvince == null && currentProvince != null) {
+            response.setTargetProvince(currentProvince.getName());
+            response.setTargetProvinceCode(currentProvince.getCode());
+        }
+        response = buildLegacyResponse(response, legacyProvince, legacyDistrict, legacyWard, parsed.getStreetAddress());
+        // In CURRENT_TO_LEGACY, convertedAddress is already the legacy full address
+        response.setLegacyFullAddress(response.getConvertedAddress());
+        return response;
     }
 
     // --- Build Response Helpers ---
 
     private AddressConvertResponse buildCurrentResponse(AddressConvertResponse response,
             CurrentProvince province, CurrentWard ward, String street) {
-        if (province == null) {
-            response.setSuccess(false);
-            response.setMessage("Không tìm thấy đơn vị hành chính phù hợp.");
-            return response;
+        boolean isPartial = false;
+
+        // Check if targetProvince was already set as fallback (from legacy data)
+        String targetProvinceName = response.getTargetProvince();
+        Long targetProvinceCode = response.getTargetProvinceCode();
+
+        if (province == null && targetProvinceName == null) {
+            isPartial = true;
+        } else if (province == null && targetProvinceName != null) {
+            // target was set from legacy fallback
+            isPartial = true;
         }
 
         response.setSuccess(true);
-        response.setTargetProvince(province.getName());
-        response.setTargetProvinceCode(province.getCode());
+        if (province != null) {
+            response.setTargetProvince(province.getName());
+            response.setTargetProvinceCode(province.getCode());
+        }
+        // else targetProvince already set from legacy fallback in caller
 
         if (ward != null) {
             response.setTargetWard(ward.getName());
@@ -240,13 +549,18 @@ public class AddressConverter {
             if (!formatted.isEmpty()) formatted += ", ";
             formatted += ward.getName();
         }
-        if (province != null) {
+        String provinceName = (province != null) ? province.getName() : targetProvinceName;
+        if (provinceName != null) {
             if (!formatted.isEmpty()) formatted += ", ";
-            formatted += province.getName();
+            formatted += provinceName;
         }
         response.setConvertedAddress(formatted);
 
-        if (ward != null) {
+        if (isPartial && targetProvinceName != null) {
+            response.setMessage("Chuyển đổi một phần: tỉnh được giữ nguyên từ dữ liệu cũ (không tìm thấy trong hệ thống mới).");
+        } else if (isPartial) {
+            response.setMessage("Chuyển đổi một phần: không tìm thấy đơn vị hành chính phù hợp trong hệ thống mới.");
+        } else if (ward != null) {
             response.setMessage("Chuyển đổi thành công.");
         } else {
             response.setMessage("Chuyển đổi một phần: chỉ xác định được Tỉnh/Thành phố.");
@@ -257,15 +571,23 @@ public class AddressConverter {
 
     private AddressConvertResponse buildLegacyResponse(AddressConvertResponse response,
             LegacyProvince province, LegacyDistrict district, LegacyWard ward, String street) {
-        if (province == null) {
-            response.setSuccess(false);
-            response.setMessage("Không tìm thấy đơn vị hành chính phù hợp.");
-            return response;
+        boolean isPartial = false;
+
+        String targetProvinceName = response.getTargetProvince();
+        Long targetProvinceCode = response.getTargetProvinceCode();
+
+        if (province == null && targetProvinceName == null) {
+            isPartial = true;
+        } else if (province == null && targetProvinceName != null) {
+            isPartial = true;
         }
 
         response.setSuccess(true);
-        response.setTargetProvince(province.getName());
-        response.setTargetProvinceCode(province.getCode());
+        if (province != null) {
+            response.setTargetProvince(province.getName());
+            response.setTargetProvinceCode(province.getCode());
+        }
+        // else targetProvince already set from current province fallback in caller
 
         if (district != null) {
             response.setTargetDistrict(district.getName());
@@ -287,13 +609,18 @@ public class AddressConverter {
             if (!formatted.isEmpty()) formatted += ", ";
             formatted += district.getName();
         }
-        if (province != null) {
+        String provinceName = (province != null) ? province.getName() : targetProvinceName;
+        if (provinceName != null) {
             if (!formatted.isEmpty()) formatted += ", ";
-            formatted += province.getName();
+            formatted += provinceName;
         }
         response.setConvertedAddress(formatted);
 
-        if (province != null && district != null && ward != null) {
+        if (isPartial && targetProvinceName != null) {
+            response.setMessage("Chuyển đổi một phần: tỉnh được giữ nguyên từ dữ liệu mới (không tìm thấy trong hệ thống cũ).");
+        } else if (isPartial) {
+            response.setMessage("Chuyển đổi một phần: không tìm thấy đơn vị hành chính phù hợp trong hệ thống cũ.");
+        } else if (province != null && district != null && ward != null) {
             response.setMessage("Chuyển đổi thành công.");
         } else if (province != null && district != null) {
             response.setMessage("Chuyển đổi một phần: chỉ xác định được Tỉnh/Thành phố và Quận/Huyện.");
@@ -324,6 +651,17 @@ public class AddressConverter {
                 best = cp;
             }
         }
+        if (bestScore >= SIMILARITY_THRESHOLD && best != null && bestScore < 1.0) {
+            // Verify match via core name (without "tỉnh"/"thành phố" prefix) to avoid false positives
+            String inputCore = normalized.replaceAll("^(tinh|thanh pho|tp)\\s+", "").trim();
+            String matchCore = best.getNameSearch().replaceAll("^(tinh|thanh pho|tp)\\s+", "").trim();
+            double coreScore = fuzzyMatcher.getSimilarityScore(inputCore, matchCore);
+            if (coreScore < 0.85) {
+                System.out.println("[AddressConverter] findBestCurrentProvince rejected: core name mismatch"
+                    + " input=\"" + inputCore + "\" vs match=\"" + matchCore + "\" (coreScore=" + coreScore + ")");
+                return null;
+            }
+        }
         return bestScore >= SIMILARITY_THRESHOLD ? best : null;
     }
 
@@ -343,6 +681,16 @@ public class AddressConverter {
             if (score > bestScore) {
                 bestScore = score;
                 best = lp;
+            }
+        }
+        if (bestScore >= SIMILARITY_THRESHOLD && best != null && bestScore < 1.0) {
+            String inputCore = normalized.replaceAll("^(tinh|thanh pho|tp)\\s+", "").trim();
+            String matchCore = best.getNameSearch().replaceAll("^(tinh|thanh pho|tp)\\s+", "").trim();
+            double coreScore = fuzzyMatcher.getSimilarityScore(inputCore, matchCore);
+            if (coreScore < 0.85) {
+                System.out.println("[AddressConverter] findBestLegacyProvince rejected: core name mismatch"
+                    + " input=\"" + inputCore + "\" vs match=\"" + matchCore + "\" (coreScore=" + coreScore + ")");
+                return null;
             }
         }
         return bestScore >= SIMILARITY_THRESHOLD ? best : null;

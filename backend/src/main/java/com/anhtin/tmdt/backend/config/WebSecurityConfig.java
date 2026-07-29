@@ -79,7 +79,9 @@ public class WebSecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/attributes", "/api/attributes/**").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/products/*/attributes").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/locations/**").permitAll()
+                .requestMatchers("/api/address/**").permitAll()
                 .requestMatchers("/api/admin/regions/**").permitAll() // Allow for now to debug
+                .requestMatchers("/api/admin/address/**").permitAll() // Allow for sync to debug
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/products/search/faceted").permitAll()
                 .requestMatchers("/api/agencies/register").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/config/registration-category-level").permitAll()

@@ -1,0 +1,8 @@
+ALTER TABLE agencies
+    ADD COLUMN IF NOT EXISTS old_province_name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS old_district_name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS old_ward_name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS old_address_detail VARCHAR(255);
+
+ALTER TABLE wards
+    ADD COLUMN IF NOT EXISTS district_name VARCHAR(255);
