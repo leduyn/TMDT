@@ -168,6 +168,39 @@ export interface ProvinceMappingDTO {
   createdAt: string;
 }
 
+// --- OSM Sync Types ---
+
+export interface OsmProvinceStatusDTO {
+  provinceCode: number;
+  provinceName: string;
+  status: 'NOT_SYNCED' | 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED';
+  totalElements?: number;
+  errorMessage?: string;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface OsmAddressDTO {
+  osmId: string;
+  type: string;
+  id: number;
+  lat?: number;
+  lon?: number;
+  housenumber?: string;
+  street?: string;
+  ward?: string;
+  district?: string;
+  city?: string;
+}
+
+export interface PaginatedAddressesDTO {
+  elements: OsmAddressDTO[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
 export interface WardMappingDTO {
   id: number;
   legacyWardCode: number;
@@ -322,5 +355,24 @@ export const addressApi = {
     return fetchJSON<{ status: string; message: string }>(`/api/admin/address/ward-mappings/${id}`, {
       method: 'DELETE',
     });
+  },
+
+  // --- OSM Sync ---
+
+  startOsmSync: (params?: { provinceCodes?: number[] }) => {
+    return fetchJSON<{ status: string; taskCount: number }>('/api/admin/address/osm/sync', {
+      method: 'POST',
+      body: params ? JSON.stringify(params) : undefined,
+    });
+  },
+
+  getOsmSyncStatus: () => {
+    return fetchJSON<OsmProvinceStatusDTO[]>('/api/admin/address/osm/status');
+  },
+
+  getOsmAddresses: (provinceCode: number, page: number, size: number) => {
+    return fetchJSON<PaginatedAddressesDTO>(
+      `/api/admin/address/osm/addresses?provinceCode=${provinceCode}&page=${page}&size=${size}`
+    );
   },
 };

@@ -8,12 +8,13 @@ import AddressConvertTool from '@/modules/address/AddressConvertTool';
 import AddressMappingTool from '@/modules/address/AddressMappingTool';
 import ProvinceMappingTool from '@/modules/address/ProvinceMappingTool';
 import WardMappingTool from '@/modules/address/WardMappingTool';
+import OsmSyncTool from '@/modules/address/OsmSyncTool';
 import PageHeader from '@/components/ui/PageHeader';
 import GlassCard from '@/components/ui/GlassCard';
 import Badge from '@/components/ui/Badge';
-import { RefreshCw, History, ArrowLeftRight, Map, Building2, Layers, Loader2, CheckCircle, XCircle, Clock } from 'lucide-react';
+import { RefreshCw, History, ArrowLeftRight, Map, Building2, Layers, Globe, Loader2, CheckCircle, XCircle, Clock } from 'lucide-react';
 
-type Tab = 'sync' | 'convert' | 'map' | 'province-map' | 'ward-map';
+type Tab = 'sync' | 'convert' | 'map' | 'province-map' | 'ward-map' | 'osm';
 
 export default function AdminAddressPage() {
   const [activeTab, setActiveTab] = useState<Tab>('sync');
@@ -157,6 +158,17 @@ export default function AdminAddressPage() {
             }}
           >
             <Layers size={18} /> DS mapping phường
+          </button>
+          <button
+            onClick={() => setActiveTab('osm')}
+            style={{
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'osm' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'osm' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, transition: 'all 0.3s',
+            }}
+          >
+            <Globe size={18} /> OSM Sync
           </button>
         </div>
 
@@ -320,6 +332,11 @@ export default function AdminAddressPage() {
               </p>
               <WardMappingTool />
             </GlassCard>
+          </div>
+        )}
+        {activeTab === 'osm' && (
+          <div style={{ padding: '0 24px' }}>
+            <OsmSyncTool />
           </div>
         )}
       </Main>
