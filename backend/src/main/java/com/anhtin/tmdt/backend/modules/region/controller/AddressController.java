@@ -3,7 +3,11 @@ package com.anhtin.tmdt.backend.modules.region.controller;
 import com.anhtin.tmdt.backend.modules.region.dto.*;
 import com.anhtin.tmdt.backend.modules.region.service.AddressService;
 import com.anhtin.tmdt.backend.modules.region.service.GeoJsonSuggestionService;
+import com.anhtin.tmdt.backend.modules.region.service.OsmAddressSearchService;
+import com.anhtin.tmdt.backend.modules.region.service.AddressEnrichmentService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
@@ -68,6 +72,12 @@ public class AddressController {
 
     @Autowired
     private GeoJsonSuggestionService geoJsonSuggestionService;
+
+    @Autowired
+    private OsmAddressSearchService osmAddressSearchService;
+
+    @Autowired
+    private AddressEnrichmentService addressEnrichmentService;
 
     @GetMapping("/suggest-all")
     public List<UnifiedSuggestionDTO> suggestAll(
@@ -150,5 +160,27 @@ public class AddressController {
     @GetMapping("/geojson-status")
     public Map<String, Object> getGeoJsonStatus() {
         return geoJsonSuggestionService.getStatus();
+    }
+
+    @PostMapping("/enrich")
+    public AddressEnrichResult enrich(@RequestBody AddressEnrichRequest request) {
+        return addressEnrichmentService.enrich(request);
+    }
+
+    @GetMapping("/osm-suggestions")
+    public Page<OsmSuggestionDTO> osmSuggestions(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Long provinceCode,
+            @RequestParam(required = false) Double lat,
+            @RequestParam(required = false) Double lon,
+            @RequestParam(required = false) Double radius,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        PageRequest pageable = PageRequest.of(page, size);
+
+        if (lat != null && lon != null && radius != null && radius > 0) {
+            return osmAddressSearchService.searchByTextAndLocation(q, provinceCode, lat, lon, radius, pageable);
+        }
+        return osmAddressSearchService.searchByText(q, provinceCode, pageable);
     }
 }

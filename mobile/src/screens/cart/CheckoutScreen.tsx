@@ -20,6 +20,7 @@ import { useAuth } from '../../context/AuthContext';
 import { orderApi } from '../../api/order';
 import { agencyApi } from '../../api/agency';
 import { customerApi } from '../../api/customer';
+import { creditApi } from '../../api/credit';
 import { Colors, BorderRadius, Shadow, Spacing, FontSize, FontWeight } from '../../theme';
 import type { OrderRequest, CustomerDTO } from '../../types';
 import { resolveImageUrl } from '../../utils';
@@ -37,7 +38,7 @@ const makeAddrId = () => `addr_${Date.now()}_${addressCounter++}`;
 
 export function CheckoutScreen({ navigation }: any) {
   const { items, clearCart, totalAmount, totalItems } = useCart();
-  const { user, agencyId, agencyType } = useAuth();
+  const { user, agencyId, agencyType, isStaff, canCreateOrder } = useAuth();
 
   // Shipping Info States
   const [shippingAddress, setShippingAddress] = useState(
@@ -245,6 +246,15 @@ export function CheckoutScreen({ navigation }: any) {
   const [pickerMonthOffset, setPickerMonthOffset] = useState(0);
   const [adjustPrices, setAdjustPrices] = useState<Record<number, string>>({});
   const [showPriceAdjust, setShowPriceAdjust] = useState(false);
+  const [debtTermDays, setDebtTermDays] = useState('30');
+
+  useEffect(() => {
+    if (agencyId) {
+      creditApi.getDetail(agencyId)
+        .then(detail => setDebtTermDays(String(detail.debtTermDays ?? 30)))
+        .catch(() => setDebtTermDays('30'));
+    }
+  }, [agencyId]);
 
   const DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
   const MONTH_NAMES = ['Tháng 1', 'Tháng 2', 'Tháng 3', 'Tháng 4', 'Tháng 5', 'Tháng 6',
@@ -381,8 +391,14 @@ export function CheckoutScreen({ navigation }: any) {
   };
 
   const submitOrder = async () => {
+    if (isStaff && !canCreateOrder) {
+      Alert.alert('Không có quyền', 'Tài khoản của bạn không có quyền tạo đơn hàng.');
+      return;
+    }
     setLoading(true);
     try {
+      const parsedDebtTerm = parseInt(debtTermDays, 10);
+      const effectiveDebtTerm = Number.isNaN(parsedDebtTerm) || parsedDebtTerm < 0 ? undefined : parsedDebtTerm;
       const requestData: OrderRequest = {
         items: items.map(item => ({
           productId: item.product.id,
@@ -395,11 +411,12 @@ export function CheckoutScreen({ navigation }: any) {
         paymentMethod,
         orderType: 'DROPSHIP',
         deliveryFee: shippingFee,
-        orderSource: 'Mobile',
+        orderSource: 'App',
         invoiceName: invoiceName || undefined,
         invoiceTaxCode: invoiceTaxCode || undefined,
         invoiceAddress: invoiceAddress || undefined,
         desiredDeliveryDate: desiredDeliveryDate.toISOString(),
+        ...(agencyType === 'WHOLESALE' && effectiveDebtTerm !== undefined ? { debtTermDays: effectiveDebtTerm } : {}),
       };
 
       let result: { message: string; orderId?: number };
@@ -1202,7 +1219,7 @@ export function CheckoutScreen({ navigation }: any) {
             activeOpacity={0.85}
           >
             <Ionicons name="pricetags-outline" size={18} color={Colors.primary} />
-            <Text style={styles.priceAdjustBtnText}>Điều chỉnh giá bán</Text>
+            <Text style={styles.priceAdjustBtnText}>Điều chỉnh giá bán hoặc kỳ hạn nợ</Text>
           </TouchableOpacity>
         )}
 
@@ -1240,7 +1257,7 @@ export function CheckoutScreen({ navigation }: any) {
         >
           <View style={[styles.modalContainer, { maxHeight: '70%' }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Điều chỉnh giá bán</Text>
+              <Text style={styles.modalTitle}>Điều chỉnh giá bán hoặc kỳ hạn nợ</Text>
               <TouchableOpacity onPress={() => setShowPriceAdjust(false)}>
                 <Ionicons name="close" size={24} color={Colors.textPrimary} />
               </TouchableOpacity>
@@ -1283,6 +1300,18 @@ export function CheckoutScreen({ navigation }: any) {
                 );
               }}
             />
+
+            <View style={styles.priceAdjustDebtTerm}>
+              <Text style={styles.priceAdjustDebtTermLabel}>Kỳ hạn nợ (ngày)</Text>
+              <TextInput
+                style={styles.priceAdjustDebtTermInput}
+                keyboardType="numeric"
+                value={debtTermDays}
+                onChangeText={setDebtTermDays}
+                placeholder="30"
+                placeholderTextColor={Colors.textTertiary}
+              />
+            </View>
 
             <View style={styles.priceAdjustActions}>
               <TouchableOpacity
@@ -2114,6 +2143,27 @@ const styles = StyleSheet.create({
   },
   priceAdjustList: {
     paddingHorizontal: 16,
+  },
+  priceAdjustDebtTerm: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    marginBottom: 4,
+  },
+  priceAdjustDebtTermLabel: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textPrimary,
+    marginBottom: 6,
+  },
+  priceAdjustDebtTermInput: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: FontSize.sm,
+    color: Colors.textPrimary,
+    backgroundColor: Colors.background,
   },
   priceAdjustItem: {
     flexDirection: 'row',

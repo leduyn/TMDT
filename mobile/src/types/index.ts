@@ -53,6 +53,10 @@ export interface JwtResponse {
   agencyStatus?: string;
   agencyType?: string;
   avatarUrl?: string;
+  staff?: boolean;
+  canCreateOrder?: boolean;
+  canViewPrices?: boolean;
+  canViewPromotions?: boolean;
 }
 
 export interface UserDTO {
@@ -78,6 +82,10 @@ export interface UserDTO {
   customPhone?: string;
   totalDebt?: number;
   avatarUrl?: string;
+  staff?: boolean;
+  canCreateOrder?: boolean;
+  canViewPrices?: boolean;
+  canViewPromotions?: boolean;
 }
 
 export interface CategoryDTO {
@@ -175,6 +183,7 @@ export interface OrderDTO {
   invoiceTaxCode?: string;
   invoiceAddress?: string;
   desiredDeliveryDate?: string;
+  debtTermDays?: number;
 }
 
 export type OrderStatus = 'NEW' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'CANCELLED' | 'PENDING_PAYMENT';
@@ -194,7 +203,7 @@ export interface OrderRequest {
   customerId?: number;
   shippingAddress?: string;
   items: { productId: number; quantity: number; adjustedPrice?: number }[];
-  orderType?: 'DROPSHIP' | 'MARKETPLACE';
+  orderType?: 'DROPSHIP' | 'MARKETPLACE' | 'HEN_GIAO';
   promotionCode?: string;
   pointsToRedeem?: number;
   deliveryFee?: number;
@@ -204,6 +213,7 @@ export interface OrderRequest {
   invoiceTaxCode?: string;
   invoiceAddress?: string;
   desiredDeliveryDate?: string;
+  debtTermDays?: number;
 }
 
 export interface PromotionDTO {

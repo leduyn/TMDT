@@ -5,7 +5,7 @@ import com.anhtin.tmdt.backend.modules.agency.service.AgencyService;
 import com.anhtin.tmdt.backend.modules.common.dto.CategoryDTO;
 import com.anhtin.tmdt.backend.modules.common.dto.MessageResponse;
 import com.anhtin.tmdt.backend.modules.price.service.PriceListService;
-import com.anhtin.tmdt.backend.security.services.AgencyUserDetails;
+import com.anhtin.tmdt.backend.security.services.AgencyAccessUtils;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -88,9 +88,8 @@ public class AgencyController {
     public AgencyDTO getMyAgency() {
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
                 .getContext().getAuthentication();
-        com.anhtin.tmdt.backend.security.services.AgencyUserDetails agencyDetails =
-                (com.anhtin.tmdt.backend.security.services.AgencyUserDetails) auth.getPrincipal();
-        return agencyService.getAgencyById(agencyDetails.getId());
+        Long agencyId = AgencyAccessUtils.resolveAgencyId(auth);
+        return agencyService.getAgencyById(agencyId);
     }
 
     @GetMapping("/{id}/customers")
@@ -155,8 +154,8 @@ public class AgencyController {
         try {
             org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
                     .getContext().getAuthentication();
-            AgencyUserDetails details = (AgencyUserDetails) auth.getPrincipal();
-            agencyService.requestUpgrade(details.getId());
+            Long agencyId = AgencyAccessUtils.resolveAgencyId(auth);
+            agencyService.requestUpgrade(agencyId);
             return ResponseEntity.ok(Map.of("message", "Yêu cầu nâng cấp đã được gửi"));
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
@@ -168,10 +167,10 @@ public class AgencyController {
     public ResponseEntity<?> getUpgradeStatus() {
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
                 .getContext().getAuthentication();
-        AgencyUserDetails details = (AgencyUserDetails) auth.getPrincipal();
-        List<AgencyTypeChangeHistoryDTO> history = agencyService.getTypeHistory(details.getId());
+        Long agencyId = AgencyAccessUtils.resolveAgencyId(auth);
+        List<AgencyTypeChangeHistoryDTO> history = agencyService.getTypeHistory(agencyId);
         Map<String, Object> result = new java.util.HashMap<>();
-        AgencyDTO agencyDetail = agencyService.getAgencyById(details.getId());
+        AgencyDTO agencyDetail = agencyService.getAgencyById(agencyId);
         result.put("type", agencyDetail.getType());
         result.put("history", history);
         if (!history.isEmpty()) {
@@ -190,7 +189,7 @@ public class AgencyController {
     public List<AgencyTypeChangeHistoryDTO> getMyTypeHistory() {
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
                 .getContext().getAuthentication();
-        AgencyUserDetails details = (AgencyUserDetails) auth.getPrincipal();
-        return agencyService.getTypeHistory(details.getId());
+        Long agencyId = AgencyAccessUtils.resolveAgencyId(auth);
+        return agencyService.getTypeHistory(agencyId);
     }
 }

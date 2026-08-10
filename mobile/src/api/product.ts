@@ -39,14 +39,16 @@ export const productApi = {
       return [];
     }
   },
-  getByCategoryPaged: (categoryId: number, agencyId?: number, page: number = 0, size: number = 2) => {
+  getByCategoryPaged: (categoryId: number, agencyId?: number, page: number = 0, size: number = 2, customerId?: number) => {
     let params = `?categoryId=${categoryId}&page=${page}&size=${size}`;
     if (agencyId) params += `&agencyId=${agencyId}`;
+    if (customerId) params += `&customerId=${customerId}`;
     return fetchJSON<PageDTO<ProductDTO>>(`/api/products/page${params}`);
   },
-  getByBrandPaged: (brandId: number, agencyId?: number, page: number = 0, size: number = 10) => {
+  getByBrandPaged: (brandId: number, agencyId?: number, page: number = 0, size: number = 10, customerId?: number) => {
     let params = `?brandId=${brandId}&page=${page}&size=${size}`;
     if (agencyId) params += `&agencyId=${agencyId}`;
+    if (customerId) params += `&customerId=${customerId}`;
     return fetchJSON<PageDTO<ProductDTO>>(`/api/products/page${params}`);
   },
   getById: (id: number, agencyId?: number, customerId?: number) => {

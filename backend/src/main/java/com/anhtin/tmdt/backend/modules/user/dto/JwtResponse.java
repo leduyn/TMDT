@@ -21,6 +21,10 @@ public class JwtResponse {
     private String agencyStatus;
     private String agencyType;
     private String avatarUrl;
+    private Boolean staff = false;
+    private Boolean canCreateOrder = null;
+    private Boolean canViewPrices = null;
+    private Boolean canViewPromotions = null;
 
     public JwtResponse(String accessToken, Long id, String username, String email, List<String> roles, Long agencyId, String shippingAddress, String avatarUrl) {
         this.token = accessToken;
@@ -47,5 +51,14 @@ public class JwtResponse {
         this.agencyStatus = agencyStatus;
         this.agencyType = agencyType;
         this.avatarUrl = avatarUrl;
+    }
+
+    public JwtResponse(String accessToken, Long id, String phone, String name, String code, List<String> roles, Long agencyId, String agencyStatus, String agencyType, String avatarUrl,
+                       boolean canCreateOrder, boolean canViewPrices, boolean canViewPromotions) {
+        this(accessToken, id, phone, name, code, roles, agencyId, agencyStatus, agencyType, avatarUrl);
+        this.staff = true;
+        this.canCreateOrder = canCreateOrder;
+        this.canViewPrices = canViewPrices;
+        this.canViewPromotions = canViewPromotions;
     }
 }

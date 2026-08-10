@@ -1,16 +1,18 @@
 package com.anhtin.tmdt.backend.modules.region.dto;
 
 public class OsmAddressDTO {
-    private String osmId;       // "node/12345"
-    private String type;        // "node", "way", "relation"
-    private Long id;
-    private Double lat;
-    private Double lon;
+    private String osmId;
+    private String type;
+    private long id;
+    private double lat;
+    private double lon;
     private String housenumber;
     private String street;
     private String ward;
     private String district;
     private String city;
+
+    public OsmAddressDTO() {}
 
     public String getOsmId() { return osmId; }
     public void setOsmId(String osmId) { this.osmId = osmId; }
@@ -18,14 +20,14 @@ public class OsmAddressDTO {
     public String getType() { return type; }
     public void setType(String type) { this.type = type; }
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
+    public long getId() { return id; }
+    public void setId(long id) { this.id = id; }
 
-    public Double getLat() { return lat; }
-    public void setLat(Double lat) { this.lat = lat; }
+    public double getLat() { return lat; }
+    public void setLat(double lat) { this.lat = lat; }
 
-    public Double getLon() { return lon; }
-    public void setLon(Double lon) { this.lon = lon; }
+    public double getLon() { return lon; }
+    public void setLon(double lon) { this.lon = lon; }
 
     public String getHousenumber() { return housenumber; }
     public void setHousenumber(String housenumber) { this.housenumber = housenumber; }

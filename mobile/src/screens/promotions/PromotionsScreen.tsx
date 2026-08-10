@@ -3,18 +3,26 @@ import {
   View, Text, FlatList, StyleSheet, ActivityIndicator, RefreshControl, Image,
 } from 'react-native';
 import { promotionApi } from '../../api/promotion';
+import { useAuth } from '../../context/AuthContext';
 import type { PromotionDTO } from '../../types';
 
 export function PromotionsScreen() {
+  const { agencyId, isStaff, canViewPromotions } = useAuth();
   const [promotions, setPromotions] = useState<PromotionDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => { loadPromotions(); }, []);
+  useEffect(() => {
+    if (isStaff && !canViewPromotions) {
+      setLoading(false);
+      return;
+    }
+    loadPromotions();
+  }, [agencyId, isStaff, canViewPromotions]);
 
   const loadPromotions = async () => {
     try {
-      const data = await promotionApi.getAll();
+      const data = await promotionApi.getForAgencyAndPlatform(agencyId ?? undefined);
       setPromotions(data);
     } catch {} finally {
       setLoading(false);
@@ -61,6 +69,14 @@ export function PromotionsScreen() {
 
   if (loading) {
     return <View style={styles.center}><ActivityIndicator size="large" color="#2563eb" /></View>;
+  }
+
+  if (isStaff && !canViewPromotions) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.empty}>Tài khoản không có quyền xem chương trình khuyến mãi</Text>
+      </View>
+    );
   }
 
   return (

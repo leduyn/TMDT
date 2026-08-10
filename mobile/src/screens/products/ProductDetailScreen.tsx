@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { productApi, attributeApi, facetedSearchApi } from '../../api/product';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { useBuyer } from '../../context/BuyerContext';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
 import type { ProductDTO } from '../../types';
 import { resolveImageUrl, formatPrice } from '../../utils';
@@ -17,6 +18,7 @@ export function ProductDetailScreen({ route, navigation }: any) {
   const { productId } = route.params;
   const { agencyId } = useAuth();
   const { addItem, items } = useCart();
+  const { selectedCustomer } = useBuyer();
   const [product, setProduct] = useState<ProductDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeProductId, setActiveProductId] = useState<number>(productId);
@@ -46,15 +48,16 @@ export function ProductDetailScreen({ route, navigation }: any) {
 
   useEffect(() => {
     loadProduct();
-  }, [activeProductId]);
+  }, [activeProductId, selectedCustomer?.id]);
 
   const loadProduct = async () => {
     if (!product) {
       setLoading(true);
     }
     try {
+      const customerId = selectedCustomer?.id;
       const [prodData, attrData, allAttrs] = await Promise.all([
-        productApi.getById(activeProductId, agencyId ?? undefined),
+        productApi.getById(activeProductId, agencyId ?? undefined, customerId),
         facetedSearchApi.getProductAttributes(activeProductId).catch(() => []),
         attributeApi.getAll().catch(() => [])
       ]);
@@ -101,7 +104,7 @@ export function ProductDetailScreen({ route, navigation }: any) {
       // Load variants from the same category only if product has variant attributes
       if (hasVariantAttrs && prodData.categoryId) {
         try {
-          const categoryProducts = await productApi.getByCategory(prodData.categoryId, agencyId ?? undefined);
+          const categoryProducts = await productApi.getByCategory(prodData.categoryId, agencyId ?? undefined, customerId);
           if (categoryProducts && categoryProducts.length > 0) {
             const variantPromises = categoryProducts.map(async (p) => {
               const pAttrs = await facetedSearchApi.getProductAttributes(p.id).catch(() => []);

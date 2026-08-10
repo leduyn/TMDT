@@ -1,8 +1,6 @@
 package com.anhtin.tmdt.backend.modules.region.entity;
 
 import jakarta.persistence.*;
-import java.util.ArrayList;
-import java.util.List;
 
 @Entity
 @Table(name = "business_regions")

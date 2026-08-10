@@ -39,7 +39,7 @@ export default function ProductsPage() {
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
-  const { user } = useAuth();
+  const { user, isStaff, canViewPrices } = useAuth();
   const { addToCart } = useCart();
   const queryClient = useQueryClient();
 
@@ -158,6 +158,7 @@ export default function ProductsPage() {
 
   const isAuthorized = user?.roles.some(r => ['ROLE_COMPANY', 'ROLE_AGENCY', 'ROLE_ADMIN'].includes(r));
   const isCompanyAdmin = user?.roles.some(r => ['ROLE_COMPANY', 'ROLE_ADMIN'].includes(r));
+  const priceHidden = isStaff && !canViewPrices;
 
   const products = pageData?.content || [];
   const totalPages = pageData?.totalPages || 1;
@@ -235,8 +236,8 @@ export default function ProductsPage() {
         
         return (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-            <span style={{ fontWeight: 700, color: 'var(--accent-light)' }}>{formatPrice(price || 0)}</span>
-            {hasDiscount && (
+            <span style={{ fontWeight: 700, color: 'var(--accent-light)' }}>{priceHidden ? 'Liên hệ' : formatPrice(price || 0)}</span>
+            {hasDiscount && !priceHidden && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: '0.75rem', textDecoration: 'line-through', color: 'var(--text-muted)' }}>
                   {formatPrice(oldPrice)}
@@ -545,6 +546,14 @@ export default function ProductsPage() {
                             ratio = product.priceChangeRatio || 0;
                             hasDiscount = true;
                           }
+                        }
+                        
+                        if (priceHidden) {
+                          return (
+                            <span style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent-light)' }}>
+                              Liên hệ
+                            </span>
+                          );
                         }
                         
                         if (hasDiscount) {

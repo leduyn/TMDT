@@ -393,12 +393,13 @@ export default function AgenciesPage() {
                     <label className="form-label">Mã số thuế</label>
                     <input type="text" className="input-field" value={newAgency.taxCode} onChange={e => setNewAgency({...newAgency, taxCode: e.target.value})} placeholder="MST doanh nghiệp" />
                   </div>
-                  <div style={{ gridColumn: 'span 2' }}>
+                    <div style={{ gridColumn: 'span 2' }}>
                     <AddressSearchInput
                       value={newAgency.shippingAddress}
                       onChange={v => setNewAgency({...newAgency, shippingAddress: v})}
                       placeholder="Tìm kiếm hoặc nhập địa chỉ giao hàng..."
                       label="Địa chỉ nhận hàng"
+                      osmSearch
                     />
                   </div>
                   <div style={{ gridColumn: 'span 2' }}>
@@ -407,6 +408,7 @@ export default function AgenciesPage() {
                       onChange={v => setNewAgency({...newAgency, billingAddress: v})}
                       placeholder="Tìm kiếm hoặc nhập địa chỉ xuất hóa đơn..."
                       label="Địa chỉ xuất hóa đơn"
+                      osmSearch
                     />
                   </div>
                   <div>
@@ -599,6 +601,7 @@ export default function AgenciesPage() {
                     onChange={v => setEditData({...editData, shippingAddress: v})}
                     placeholder="Tìm kiếm hoặc nhập địa chỉ giao hàng..."
                     label="Địa chỉ nhận hàng"
+                    osmSearch
                   />
                 </div>
                 <div style={{ marginBottom: 16 }}>
@@ -607,6 +610,7 @@ export default function AgenciesPage() {
                     onChange={v => setEditData({...editData, billingAddress: v})}
                     placeholder="Tìm kiếm hoặc nhập địa chỉ xuất hóa đơn..."
                     label="Địa chỉ xuất hóa đơn"
+                    osmSearch
                   />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>

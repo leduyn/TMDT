@@ -7,6 +7,7 @@ import { SafeScreen } from '../../components/SafeScreen';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../context/AuthContext';
+import { useBuyer } from '../../context/BuyerContext';
 import { userApi } from '../../api/auth';
 import { agencyApi, type AgencyDTO } from '../../api/agency';
 import { uploadApi } from '../../api/upload';
@@ -18,7 +19,8 @@ import type { UserDTO } from '../../types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export function ProfileScreen({ navigation }: any) {
-  const { user, logout, userRole } = useAuth();
+  const { user, logout, userRole, isStaff } = useAuth();
+  const { selectedCustomer } = useBuyer();
   const [profile, setProfile] = useState<UserDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -98,7 +100,7 @@ export function ProfileScreen({ navigation }: any) {
     try {
       const { url } = await uploadApi.uploadAvatar(result.assets[0].uri, result.assets[0].mimeType);
       const aid = profile?.agencyId || user?.agencyId;
-      if (userRole === 'AGENCY' && aid) {
+      if (userRole === 'ROLE_AGENCY' && aid) {
         await agencyApi.update(aid, { avatarUrl: url });
       } else {
         await userApi.updateProfile({ avatarUrl: url });
@@ -127,7 +129,7 @@ export function ProfileScreen({ navigation }: any) {
     { label: 'Tên đăng nhập', value: profile?.username || user?.username },
     { label: 'Email', value: profile?.email || user?.email },
     { label: 'Số điện thoại', value: profile?.phone },
-    { label: 'Vai trò', value: userRole === 'COMPANY' ? 'Quản trị viên' : userRole === 'AGENCY' ? 'Đại lý' : 'Khách hàng' },
+    { label: 'Vai trò', value: userRole === 'COMPANY' ? 'Quản trị viên' : userRole === 'ROLE_AGENCY' ? 'Đại lý' : 'Khách hàng' },
     { label: 'Tên hiển thị', value: profile?.displayName },
     { label: 'Tên tổ chức', value: profile?.organizationName },
     { label: 'Mã số thuế', value: profile?.taxCode },
@@ -169,7 +171,7 @@ export function ProfileScreen({ navigation }: any) {
           </TouchableOpacity>
           <Text style={styles.name}>{profile?.username || user?.username}</Text>
           <Text style={styles.role}>
-            {userRole === 'ADMIN' ? 'Quản trị viên' : userRole === 'AGENCY' ? 'Đại lý' : 'Khách hàng'}
+            {userRole === 'ADMIN' ? 'Quản trị viên' : userRole === 'ROLE_AGENCY' ? 'Đại lý' : 'Khách hàng'}
           </Text>
         </View>
 
@@ -196,7 +198,43 @@ export function ProfileScreen({ navigation }: any) {
           )}
         </View>
 
-        {userRole === 'AGENCY' && agencyType === 'RETAIL' && (
+        {userRole === 'ROLE_AGENCY' && !isStaff && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Quản lý tài khoản nhân viên</Text>
+            <Text style={styles.noData}>Tạo và phân quyền tài khoản cho nhân viên của đại lý.</Text>
+            <TouchableOpacity
+              style={styles.changeBuyerBtn}
+              onPress={() => navigation.navigate('StaffManagement')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="people-outline" size={20} color={Colors.white} />
+              <Text style={styles.changeBuyerBtnText}>Quản lý nhân viên</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {userRole === 'ROLE_AGENCY' && agencyType === 'WHOLESALE' && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Người mua</Text>
+            <Text style={styles.noData} numberOfLines={2}>
+              {selectedCustomer
+                ? `Đang chọn: ${selectedCustomer.organizationName || `KH-${selectedCustomer.id}`}`
+                : 'Chưa chọn người mua (đang dùng bảng giá mặc định)'}
+            </Text>
+            <TouchableOpacity
+              style={[styles.changeBuyerBtn]}
+              onPress={() => navigation.navigate('Welcome')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="swap-horizontal-outline" size={20} color={Colors.white} />
+              <Text style={styles.changeBuyerBtnText}>
+                {selectedCustomer ? 'Đổi người mua' : 'Chọn người mua'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {userRole === 'ROLE_AGENCY' && agencyType === 'RETAIL' && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Nâng cấp tài khoản</Text>
             {upgradeStatus === 'NONE' && (
@@ -393,6 +431,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.errorLight, borderRadius: BorderRadius.md, padding: Spacing.lg,
   },
   rejectedText: { color: Colors.error, fontSize: FontSize.md, fontWeight: FontWeight.semibold },
+  changeBuyerBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: Colors.primary, borderRadius: BorderRadius.md, padding: Spacing.md, gap: Spacing.sm,
+    marginTop: Spacing.md,
+  },
+  changeBuyerBtnText: { color: Colors.white, fontSize: FontSize.md, fontWeight: FontWeight.bold },
   modalOverlay: {
     flex: 1, justifyContent: 'center', alignItems: 'center',
     backgroundColor: Colors.overlay, padding: Spacing.xxl,

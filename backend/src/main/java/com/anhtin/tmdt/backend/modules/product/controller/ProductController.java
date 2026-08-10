@@ -18,6 +18,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.lang.NonNull;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -25,6 +26,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.util.Base64;
 import java.util.List;
+
+import com.anhtin.tmdt.backend.security.services.AgencyAccessUtils;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
@@ -41,11 +44,18 @@ public class ProductController {
     public ResponseEntity<List<ProductDTO>> getAllProducts(
             @RequestParam(required = false) Long agencyId,
             @RequestParam(required = false) Long customerId,
-            @RequestParam(required = false) Long categoryId) {
+            @RequestParam(required = false) Long categoryId,
+            Authentication authentication) {
+        List<ProductDTO> result;
         if (categoryId != null) {
-            return ResponseEntity.ok(productService.getProductsByCategory(categoryId, agencyId, customerId));
+            result = productService.getProductsByCategory(categoryId, agencyId, customerId);
+        } else {
+            result = productService.getAllProducts(agencyId, customerId);
         }
-        return ResponseEntity.ok(productService.getAllProducts(agencyId, customerId));
+        if (!AgencyAccessUtils.canViewPrices(authentication)) {
+            AgencyAccessUtils.maskProductPrices(result);
+        }
+        return ResponseEntity.ok(result);
     }
 
     @GetMapping("/page")
@@ -55,8 +65,13 @@ public class ProductController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) Long brandId,
-            Pageable pageable) {
-        return ResponseEntity.ok(productService.getPagedProducts(agencyId, customerId, search, categoryId, brandId, pageable));
+            Pageable pageable,
+            Authentication authentication) {
+        Page<ProductDTO> result = productService.getPagedProducts(agencyId, customerId, search, categoryId, brandId, pageable);
+        if (!AgencyAccessUtils.canViewPrices(authentication)) {
+            AgencyAccessUtils.maskProductPrices(result.getContent());
+        }
+        return ResponseEntity.ok(result);
     }
 
     @GetMapping("/{id}")
@@ -64,8 +79,13 @@ public class ProductController {
             @PathVariable @NonNull Long id,
             @RequestParam(required = false) Long agencyId,
             @RequestParam(required = false) Long customerId,
-            @RequestParam(defaultValue = "1") Integer quantity) {
-        return ResponseEntity.ok(productService.getProductById(id, agencyId, customerId, quantity));
+            @RequestParam(defaultValue = "1") Integer quantity,
+            Authentication authentication) {
+        ProductDTO result = productService.getProductById(id, agencyId, customerId, quantity);
+        if (!AgencyAccessUtils.canViewPrices(authentication)) {
+            AgencyAccessUtils.maskProductPrices(result);
+        }
+        return ResponseEntity.ok(result);
     }
     
     // Yêu cầu quyền admin/company/agency để thêm sản phẩm

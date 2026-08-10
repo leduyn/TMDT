@@ -1,0 +1,330 @@
+# Xây dựng hệ thống quản lý & chuyển đổi địa chỉ hành chính Việt Nam
+
+## Bối cảnh
+
+Module `region` hiện tại có cấu trúc phẳng đơn giản (Province → Ward, không có District riêng biệt), thiếu dữ liệu legacy/mapping, không có soft delete, không có audit timestamps, không có search/fuzzy/autocomplete, và phụ thuộc API online khi seeding.
+
+Cần tái cấu trúc toàn bộ module thành hệ thống chuyển đổi địa chỉ hành chính **trước ↔ sau 01/07/2025** với dữ liệu local, fuzzy search, và engine normalize.
+
+---
+
+## User Review Required
+
+> [!IMPORTANT]
+> **Breaking changes**: Module `region` sẽ được tái cấu trúc hoàn toàn. Entity `Province`, `Ward` hiện tại sẽ được thay thế. Các module khác (order, agency, customer...) nếu có reference tới `Ward.id` hoặc `Province.id` sẽ cần migration.
+
+> [!WARNING]
+> **Database schema**: Sử dụng `ddl-auto: update`, schema mới sẽ được tạo tự động. Các bảng `provinces`, `wards`, `business_regions` cũ sẽ vẫn tồn tại nhưng không còn được sử dụng bởi code mới. Cần confirm có muốn xóa các bảng cũ không.
+
+> [!IMPORTANT]
+> **API nguồn `provinces.open-api.vn`**: API v2 chỉ có Province → Ward (không có District entity riêng). Để có đầy đủ District cần gọi thêm v1 API `/api/p/{code}?depth=2`. Legacy mapping data lấy từ endpoint `/api/v2/w/{code}/to-legacies/`. Confirm: có chấp nhận sync sẽ mất ~10-20 phút do phải gọi từng ward không?
+
+## Open Questions
+
+> [!IMPORTANT]
+> 1. **Các module khác reference Ward/Province**: Có muốn giữ backward compatibility bằng cách giữ lại entities cũ và tạo entities mới với tên khác, hay thay thế hoàn toàn?
+> 2. **Dữ liệu mapping legacy**: Nguồn `provinces.open-api.vn` cung cấp endpoint `to-legacies` cho từng ward. Nếu API không đủ data, có sẵn nguồn CSV/JSON backup mapping nào không?
+> 3. **BusinessRegion**: Entity này có tiếp tục sử dụng không? Hay gộp vào hệ thống mới?
+
+---
+
+## Proposed Changes
+
+### 1. Base Infrastructure
+
+#### [NEW] [BaseEntity.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/BaseEntity.java)
+- `@MappedSuperclass` với `createdAt`, `updatedAt`, `deletedAt`
+- `@PrePersist`, `@PreUpdate` lifecycle callbacks
+- Soft delete support với `@Where(clause = "deleted_at IS NULL")`
+
+---
+
+### 2. Current Administrative Entities (sau 01/07/2025)
+
+#### [NEW] [CurrentProvince.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/CurrentProvince.java)
+- Table: `current_provinces`
+- Fields: `id`, `code` (unique), `name`, `codename`, `divisionType`, `phoneCode`, `nameSearch` (unaccented)
+- Indexes: `code`, `codename`, `nameSearch`
+- Extends `BaseEntity`
+
+#### [NEW] [CurrentDistrict.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/CurrentDistrict.java)
+- Table: `current_districts`
+- Fields: `id`, `code` (unique), `name`, `codename`, `divisionType`, `nameSearch`, `provinceId` (FK)
+- Indexes: `code`, `codename`, `nameSearch`, `provinceId`
+
+#### [NEW] [CurrentWard.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/CurrentWard.java)
+- Table: `current_wards`
+- Fields: `id`, `code` (unique), `name`, `codename`, `divisionType`, `shortCodename`, `nameSearch`, `districtId` (FK)
+- Indexes: `code`, `codename`, `nameSearch`, `districtId`
+
+---
+
+### 3. Legacy Administrative Entities (trước 01/07/2025)
+
+#### [NEW] [LegacyProvince.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/LegacyProvince.java)
+- Table: `legacy_provinces`
+- Fields tương tự `CurrentProvince` + `legacyCode`
+
+#### [NEW] [LegacyDistrict.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/LegacyDistrict.java)
+- Table: `legacy_districts`
+
+#### [NEW] [LegacyWard.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/LegacyWard.java)
+- Table: `legacy_wards`
+
+---
+
+### 4. Mapping Entities
+
+#### [NEW] [ProvinceMapping.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/ProvinceMapping.java)
+- Table: `province_mappings`
+- FK: `legacyProvinceId` → `legacy_provinces.id`, `currentProvinceId` → `current_provinces.id`
+- Unique: (`legacyProvinceId`, `currentProvinceId`)
+
+#### [NEW] [DistrictMapping.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/DistrictMapping.java)
+- Table: `district_mappings`
+
+#### [NEW] [WardMapping.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/WardMapping.java)
+- Table: `ward_mappings`
+
+---
+
+### 5. Supporting Entities
+
+#### [NEW] [AddressAlias.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/AddressAlias.java)
+- Table: `address_aliases`
+- Fields: `id`, `alias` (viết tắt/biến thể), `canonicalName`, `entityType` (PROVINCE/DISTRICT/WARD), `entityCode`
+- Dùng cho fuzzy search: "TPHCM" → "Thành phố Hồ Chí Minh", "Q.TB" → "Quận Tân Bình", "P15" → "Phường 15"
+
+#### [NEW] [AdministrativeVersion.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/AdministrativeVersion.java)
+- Table: `administrative_versions`
+- Fields: `id`, `versionCode`, `effectiveDate`, `description`, `isActive`
+- Đánh dấu phiên bản ĐVHC (VD: "2025-07-01")
+
+#### [NEW] [SyncHistory.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/SyncHistory.java)
+- Table: `sync_histories`
+- Fields: `id`, `syncType`, `status` (RUNNING/SUCCESS/FAILED), `startedAt`, `completedAt`, `totalRecords`, `errorMessage`, `triggeredBy`
+
+---
+
+### 6. Repositories
+
+#### [NEW] Repositories cho tất cả entity mới
+- `CurrentProvinceRepository`, `CurrentDistrictRepository`, `CurrentWardRepository`
+- `LegacyProvinceRepository`, `LegacyDistrictRepository`, `LegacyWardRepository`
+- `ProvinceMappingRepository`, `DistrictMappingRepository`, `WardMappingRepository`
+- `AddressAliasRepository`, `AdministrativeVersionRepository`, `SyncHistoryRepository`
+- Custom query methods cho search, fuzzy, autocomplete
+- `@Query` native cho full-text search trên `nameSearch` column
+
+---
+
+### 7. Address Normalizer Engine
+
+#### [NEW] [AddressNormalizer.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/engine/AddressNormalizer.java)
+- **Vietnamese diacritics removal** (bỏ dấu): `Phường` → `phuong`
+- **Abbreviation expansion**: `TP.` → `Thành phố`, `Q.` → `Quận`, `P.` → `Phường`, `TX` → `Thị xã`, `H.` → `Huyện`, `X.` → `Xã`
+- **Number normalization**: `P15` → `Phường 15`, `P.15` → `Phường 15`
+- **Prefix extraction**: Tách `divisionType` + `name` từ chuỗi input
+- `@Component` singleton, tất cả regex compile 1 lần khi khởi tạo
+
+#### [NEW] [AddressParser.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/engine/AddressParser.java)
+- Parse input text thành structured `ParsedAddress` (streetAddress, ward, district, province)
+- Hỗ trợ format:
+  - Multi-line (mỗi dòng 1 cấp)
+  - Single-line separated by `,` hoặc `-`
+  - Partial input (chỉ có ward + province)
+
+#### [NEW] [FuzzyMatcher.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/engine/FuzzyMatcher.java)
+- **Levenshtein distance** cho sai chính tả nhẹ (threshold ≤ 2)
+- **Prefix matching**: `Q.TB` → match "Quận Tân Bình"
+- **Trigram similarity**: cho search trên DB
+- **Score ranking**: Kết hợp nhiều tín hiệu để rank kết quả
+- Tất cả logic chạy **in-memory** từ pre-loaded cache → đảm bảo < 10ms
+
+#### [NEW] [AddressConverter.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/engine/AddressConverter.java)
+- **Core engine**: Legacy → Current, Current → Legacy
+- Pipeline: Parse → Normalize → Fuzzy Match → Lookup Mapping → Build Output
+- Sử dụng in-memory cache (load all data khi startup) → convert < 10ms
+- Thread-safe, stateless per-request
+
+---
+
+### 8. In-Memory Cache
+
+#### [NEW] [RegionCacheManager.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/cache/RegionCacheManager.java)
+- `@Component` load toàn bộ data vào `HashMap` khi startup
+- Data structures:
+  - `Map<Long, CurrentProvince>` by code
+  - `Map<Long, CurrentDistrict>` by code
+  - `Map<Long, CurrentWard>` by code
+  - `Map<String, List<...>>` by nameSearch (cho fuzzy)
+  - Tương tự cho Legacy entities
+  - Mapping tables pre-indexed
+  - Alias lookup map
+- Refresh khi sync hoàn tất
+- **Mục tiêu**: zero DB calls khi convert/search → đảm bảo performance
+
+---
+
+### 9. Sync Module
+
+#### [NEW] [RegionSyncService.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/service/RegionSyncService.java)
+- **Chỉ chạy khi Admin trigger** (POST /sync)
+- Sync flow:
+  1. Gọi `https://provinces.open-api.vn/api/v2/p/` → Current Provinces
+  2. Gọi `https://provinces.open-api.vn/api/p/{code}?depth=2` cho mỗi Province → Districts
+  3. Gọi `https://provinces.open-api.vn/api/v2/w/` → Current Wards (liên kết với District đã lấy)
+  4. Gọi `https://provinces.open-api.vn/api/v2/w/{code}/to-legacies/` cho mỗi Ward → Legacy data + Mapping
+  5. Build alias table từ data (tự động tạo viết tắt)
+  6. Ghi `SyncHistory` record
+  7. Refresh in-memory cache
+- **Idempotent**: chạy lại không tạo duplicate (upsert by code)
+- **Progress tracking** qua `SyncHistory`
+- Rate limiting: `Thread.sleep(50ms)` giữa mỗi API call để tránh rate limit
+
+#### [NEW] [AliasSeeder.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/service/AliasSeeder.java)
+- Tự động sinh alias từ data đã sync:
+  - Province: "TP.HCM", "TPHCM", "HCM", "SG", "Sài Gòn" → "Thành phố Hồ Chí Minh"
+  - District: "Q.TB", "QTB", "Q Tân Bình" → "Quận Tân Bình"
+  - Ward: "P15", "P.15" → "Phường 15"
+- Hỗ trợ thêm alias thủ công qua API
+
+---
+
+### 10. DTOs
+
+#### [NEW] Các DTO mới
+- `AddressConvertRequest` — input cho convert
+- `AddressConvertResponse` — output đã chuyển đổi
+- `AddressSearchResponse` — kết quả search/autocomplete
+- `CurrentRegionDTO`, `LegacyRegionDTO` — response cho lookup
+- `SyncStatusDTO` — trạng thái sync
+- `SyncHistoryDTO` — lịch sử sync
+
+---
+
+### 11. REST API Controller
+
+#### [NEW] [AddressController.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/controller/AddressController.java)
+
+| Endpoint | Method | Mô tả |
+|---|---|---|
+| `/api/address/convert` | GET | Chuyển đổi địa chỉ legacy ↔ current |
+| `/api/address/search` | GET | Tìm kiếm địa chỉ (fuzzy) |
+| `/api/address/autocomplete` | GET | Gợi ý tự động |
+| `/api/address/legacy` | GET | Tra cứu dữ liệu legacy |
+| `/api/address/current` | GET | Tra cứu dữ liệu hiện tại |
+
+#### [NEW] [SyncController.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/controller/SyncController.java)
+
+| Endpoint | Method | Mô tả |
+|---|---|---|
+| `/api/admin/address/sync` | POST | Trigger đồng bộ (Admin only) |
+| `/api/admin/address/sync/history` | GET | Xem lịch sử sync |
+
+---
+
+### 12. Files giữ nguyên (backward compatibility)
+
+Giữ lại toàn bộ file hiện tại **không xóa** để không break các module khác:
+- [Province.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/Province.java) — giữ nguyên
+- [Ward.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/Ward.java) — giữ nguyên
+- [BusinessRegion.java](file:///d:/Java%20lean/TMDT/backend/src/main/java/com/anhtin/tmdt/backend/modules/region/entity/BusinessRegion.java) — giữ nguyên
+- Tất cả controller/service/repository cũ — giữ nguyên
+- `RegionSeeder` — disable seeding logic (tránh gọi API khi startup)
+
+---
+
+## Verification Plan
+
+### Automated Tests
+```bash
+# Build kiểm tra compile
+cd backend && mvnw.cmd compile
+
+# Khởi động app và test endpoints
+mvnw.cmd spring-boot:run
+```
+
+### Manual Verification
+1. **Sync**: `POST /api/admin/address/sync` → kiểm tra data được lưu vào DB
+2. **Convert**: `GET /api/address/convert?address=70 Nguyen Sy Sach, Phuong 15, Quan Tan Binh, TP.HCM`
+3. **Autocomplete**: `GET /api/address/autocomplete?q=P15&provinceCode=79`
+4. **Fuzzy Search**: `GET /api/address/search?q=Quan Tan Binh`
+5. **Performance**: Kiểm tra response time < 10ms cho convert, < 30ms cho autocomplete
+
+### Cấu trúc files mới tổng quan:
+
+```
+modules/region/
+├── cache/
+│   └── RegionCacheManager.java
+├── controller/
+│   ├── AddressController.java          [NEW]
+│   ├── SyncController.java             [NEW]
+│   ├── BusinessRegionController.java   [KEEP]
+│   ├── DistrictController.java         [KEEP]
+│   ├── LocationController.java         [KEEP]
+│   ├── LocationSyncController.java     [KEEP]
+│   ├── ProvinceController.java         [KEEP]
+│   └── WardController.java             [KEEP]
+├── dto/
+│   ├── AddressConvertRequest.java      [NEW]
+│   ├── AddressConvertResponse.java     [NEW]
+│   ├── AddressSearchResponse.java      [NEW]
+│   ├── CurrentRegionDTO.java           [NEW]
+│   ├── LegacyRegionDTO.java            [NEW]
+│   ├── SyncHistoryDTO.java             [NEW]
+│   ├── SyncStatusDTO.java              [NEW]
+│   ├── BusinessRegionDTO.java          [KEEP]
+│   ├── BusinessRegionRequest.java      [KEEP]
+│   └── LocationDTO.java                [KEEP]
+├── engine/
+│   ├── AddressConverter.java           [NEW]
+│   ├── AddressNormalizer.java          [NEW]
+│   ├── AddressParser.java              [NEW]
+│   └── FuzzyMatcher.java              [NEW]
+├── entity/
+│   ├── BaseRegionEntity.java           [NEW]
+│   ├── CurrentProvince.java            [NEW]
+│   ├── CurrentDistrict.java            [NEW]
+│   ├── CurrentWard.java                [NEW]
+│   ├── LegacyProvince.java             [NEW]
+│   ├── LegacyDistrict.java             [NEW]
+│   ├── LegacyWard.java                 [NEW]
+│   ├── ProvinceMapping.java            [NEW]
+│   ├── DistrictMapping.java            [NEW]
+│   ├── WardMapping.java                [NEW]
+│   ├── AddressAlias.java               [NEW]
+│   ├── AdministrativeVersion.java      [NEW]
+│   ├── SyncHistory.java                [NEW]
+│   ├── BusinessRegion.java             [KEEP]
+│   ├── Province.java                   [KEEP]
+│   └── Ward.java                       [KEEP]
+├── repository/
+│   ├── CurrentProvinceRepository.java  [NEW]
+│   ├── CurrentDistrictRepository.java  [NEW]
+│   ├── CurrentWardRepository.java      [NEW]
+│   ├── LegacyProvinceRepository.java   [NEW]
+│   ├── LegacyDistrictRepository.java   [NEW]
+│   ├── LegacyWardRepository.java       [NEW]
+│   ├── ProvinceMappingRepository.java  [NEW]
+│   ├── DistrictMappingRepository.java  [NEW]
+│   ├── WardMappingRepository.java      [NEW]
+│   ├── AddressAliasRepository.java     [NEW]
+│   ├── AdministrativeVersionRepository.java [NEW]
+│   ├── SyncHistoryRepository.java      [NEW]
+│   ├── BusinessRegionRepository.java   [KEEP]
+│   ├── ProvinceRepository.java         [KEEP]
+│   └── WardRepository.java             [KEEP]
+└── service/
+    ├── RegionSyncService.java          [NEW]
+    ├── AddressService.java             [NEW]
+    ├── AliasSeeder.java                [NEW]
+    ├── BusinessRegionService.java      [KEEP]
+    ├── LocationService.java            [KEEP]
+    ├── LocationSyncService.java        [KEEP]
+    └── RegionSeeder.java               [MODIFY - disable auto-seed]
+```
+
+**Tổng cộng**: ~35 files mới, 1 file modify, 0 files xóa.

@@ -11,11 +11,14 @@ import com.anhtin.tmdt.backend.modules.user.repository.UserRepository;
 import com.anhtin.tmdt.backend.security.jwt.JwtUtils;
 import com.anhtin.tmdt.backend.security.services.UserDetailsImpl;
 import com.anhtin.tmdt.backend.security.services.AgencyUserDetails;
+import com.anhtin.tmdt.backend.security.services.AgencyStaffUserDetails;
 import com.anhtin.tmdt.backend.modules.agency.dto.AgencyRegisterRequest;
 import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
+import com.anhtin.tmdt.backend.modules.agency.entity.AgencyStaff;
 import com.anhtin.tmdt.backend.modules.agency.entity.AgencyStatus;
 import com.anhtin.tmdt.backend.modules.agency.entity.AgencyType;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
+import com.anhtin.tmdt.backend.modules.agency.repository.AgencyStaffRepository;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -48,6 +51,9 @@ public class AuthController {
 
     @Autowired
     AgencyRepository agencyRepository;
+
+    @Autowired
+    AgencyStaffRepository agencyStaffRepository;
 
     @PostMapping("/signin")
     public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest) {
@@ -87,6 +93,13 @@ public class AuthController {
 
     @PostMapping("/agency/signin")
     public ResponseEntity<?> authenticateAgency(@Valid @RequestBody AgencyLoginRequest loginRequest) {
+        AgencyStaff staff = agencyStaffRepository.findByPhone(loginRequest.getPhone())
+                .orElse(null);
+
+        if (staff != null) {
+            return authenticateAgencyStaff(staff, loginRequest);
+        }
+
         Agency agency = agencyRepository.findByPhone(loginRequest.getPhone())
                 .orElse(null);
 
@@ -125,6 +138,43 @@ public class AuthController {
                 agency.getStatus().name(),
                 agency.getType().name(),
                 agency.getAvatarUrl()));
+    }
+
+    private ResponseEntity<?> authenticateAgencyStaff(AgencyStaff staff, AgencyLoginRequest loginRequest) {
+        if (!staff.isActive()) {
+            return ResponseEntity.badRequest()
+                    .body(new MessageResponse("Tài khoản đã bị vô hiệu hóa!"));
+        }
+
+        if (!encoder.matches(loginRequest.getPassword(), staff.getPassword())) {
+            return ResponseEntity.badRequest()
+                    .body(new MessageResponse("Mật khẩu không chính xác!"));
+        }
+
+        Agency agency = staff.getAgency();
+        if (agency.getStatus() == AgencyStatus.REJECTED) {
+            return ResponseEntity.badRequest()
+                    .body(new MessageResponse("Tài khoản đã bị từ chối!"));
+        }
+
+        AgencyStaffUserDetails staffDetails = AgencyStaffUserDetails.build(staff);
+        String jwt = jwtUtils.generateJwtTokenFromAgencyStaff(staffDetails);
+
+        List<String> roles = List.of("ROLE_AGENCY");
+
+        return ResponseEntity.ok(new JwtResponse(jwt,
+                staff.getId(),
+                staff.getPhone(),
+                staff.getFullName(),
+                agency.getCode(),
+                roles,
+                agency.getId(),
+                agency.getStatus().name(),
+                agency.getType().name(),
+                agency.getAvatarUrl(),
+                staff.isCanCreateOrder(),
+                staff.isCanViewPrices(),
+                staff.isCanViewPromotions()));
     }
 
     @PostMapping("/agency/signup")

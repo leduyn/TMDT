@@ -5,14 +5,17 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Collections;
 import com.anhtin.tmdt.backend.modules.common.dto.MessageResponse;
 import com.anhtin.tmdt.backend.modules.common.dto.PromotionDTO;
 import com.anhtin.tmdt.backend.modules.promotion.entity.Promotion;
 import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 import com.anhtin.tmdt.backend.modules.promotion.dto.PromotionRequest;
+import com.anhtin.tmdt.backend.security.services.AgencyAccessUtils;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
@@ -40,7 +43,10 @@ public class PromotionController {
      * Lấy tất cả mã giảm giá đang hoạt động.
      */
     @GetMapping
-    public ResponseEntity<List<com.anhtin.tmdt.backend.modules.common.dto.PromotionDTO>> getActivePromotions() {
+    public ResponseEntity<List<com.anhtin.tmdt.backend.modules.common.dto.PromotionDTO>> getActivePromotions(Authentication authentication) {
+        if (!AgencyAccessUtils.canViewPromotions(authentication)) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
         return ResponseEntity.ok(promotionService.getActivePromotions());
     }
 
@@ -48,7 +54,10 @@ public class PromotionController {
      * Lấy voucher toàn sàn (do Công ty phát).
      */
     @GetMapping("/platform")
-    public ResponseEntity<List<com.anhtin.tmdt.backend.modules.common.dto.PromotionDTO>> getPlatformPromotions() {
+    public ResponseEntity<List<com.anhtin.tmdt.backend.modules.common.dto.PromotionDTO>> getPlatformPromotions(Authentication authentication) {
+        if (!AgencyAccessUtils.canViewPromotions(authentication)) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
         return ResponseEntity.ok(promotionService.getPlatformPromotions());
     }
 
@@ -56,7 +65,10 @@ public class PromotionController {
      * Lấy voucher riêng của Đại lý.
      */
     @GetMapping("/agency/{agencyId}")
-    public ResponseEntity<List<com.anhtin.tmdt.backend.modules.common.dto.PromotionDTO>> getAgencyPromotions(@PathVariable Long agencyId) {
+    public ResponseEntity<List<com.anhtin.tmdt.backend.modules.common.dto.PromotionDTO>> getAgencyPromotions(@PathVariable Long agencyId, Authentication authentication) {
+        if (!AgencyAccessUtils.canViewPromotions(authentication)) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
         return ResponseEntity.ok(promotionService.getAgencyPromotions(agencyId));
     }
 

@@ -31,6 +31,12 @@ export interface JwtResponse {
   name?: string;
   code?: string;
   agencyStatus?: string;
+  agencyType?: string;
+  avatarUrl?: string;
+  staff?: boolean;
+  canCreateOrder?: boolean;
+  canViewPrices?: boolean;
+  canViewPromotions?: boolean;
 }
 
 export interface MessageResponse {

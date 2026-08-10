@@ -8,11 +8,20 @@ import {
   TouchableOpacity,
   Alert,
   Image,
+  Modal,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { orderApi } from '../../api/order';
+import { productApi } from '../../api/product';
+import { customerApi } from '../../api/customer';
+import { useCart } from '../../context/CartContext';
+import { useAuth } from '../../context/AuthContext';
+import { useBuyer } from '../../context/BuyerContext';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
-import type { OrderDTO, OrderStatus } from '../../types';
+import type { OrderDTO, OrderStatus, CustomerDTO } from '../../types';
 import { formatPrice, resolveImageUrl } from '../../utils';
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; icon: keyof typeof Ionicons.glyphMap }> = {
@@ -22,6 +31,17 @@ const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; icon: k
   COMPLETED: { label: 'Hoàn thành', color: '#10B981', icon: 'checkmark-circle-outline' },
   CANCELLED: { label: 'Đã hủy', color: '#EF4444', icon: 'close-circle-outline' },
   PENDING_PAYMENT: { label: 'Chờ thanh toán', color: '#EC4899', icon: 'card-outline' },
+};
+
+const orderTypeLabel = (type?: string) => {
+  if (type === 'HEN_GIAO') return 'Hẹn giao';
+  return 'Giao ngay';
+};
+
+const orderSourceLabel = (source?: string) => {
+  if (!source || source === 'Web' || source === 'NVKD' || source === 'CMS') return 'CMS';
+  if (source === 'Mobile' || source === 'App') return 'App';
+  return source;
 };
 
 function StatusBadge({ status }: { status: OrderStatus }) {
@@ -49,6 +69,17 @@ export function OrderDetailScreen({ route, navigation }: any) {
   const { orderId } = route.params;
   const [order, setOrder] = useState<OrderDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const { addItem } = useCart();
+  const { agencyId, agencyType } = useAuth();
+  const { setSelectedCustomer } = useBuyer();
+
+  // Buyer picker state (dùng chung cho Nhân bản & Đặt lại)
+  const [showBuyerPicker, setShowBuyerPicker] = useState(false);
+  const [buyerAction, setBuyerAction] = useState<'reorder' | 'duplicate'>('duplicate');
+  const [customers, setCustomers] = useState<CustomerDTO[]>([]);
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
+  const [pendingBuyerId, setPendingBuyerId] = useState<number | null>(null);
+  const [copying, setCopying] = useState(false);
 
   useEffect(() => {
     orderApi.getById(orderId)
@@ -65,6 +96,72 @@ export function OrderDetailScreen({ route, navigation }: any) {
       setOrder(updated);
     } catch (err: any) {
       Alert.alert('Lỗi', err.message || 'Xác nhận thanh toán thất bại');
+    }
+  };
+
+  const copyOrderToCart = async (buyer: CustomerDTO | null) => {
+    const customerId = buyer?.id;
+    if (buyer) setSelectedCustomer(buyer);
+    const errors: string[] = [];
+    for (const item of order?.items ?? []) {
+      try {
+        const product = await productApi.getById(item.productId, agencyId ?? undefined, customerId);
+        await addItem(product, item.quantity);
+      } catch {
+        errors.push(item.productName || `#${item.productId}`);
+      }
+    }
+    return errors;
+  };
+
+  const openBuyerPicker = (action: 'reorder' | 'duplicate') => {
+    setBuyerAction(action);
+    const defaultBuyerId = order?.customerId ?? null;
+    setPendingBuyerId(defaultBuyerId);
+    if (agencyType === 'WHOLESALE' && agencyId) {
+      setLoadingCustomers(true);
+      customerApi.getCustomers(agencyId)
+        .then(list => setCustomers(list))
+        .catch(() => setCustomers([]))
+        .finally(() => setLoadingCustomers(false));
+      setShowBuyerPicker(true);
+    } else {
+      handleCopyAction(action, null);
+    }
+  };
+
+  const handleCopyAction = async (action: 'reorder' | 'duplicate', buyer: CustomerDTO | null) => {
+    if (!order) return;
+    setCopying(true);
+    try {
+      if (action === 'reorder') {
+        await orderApi.reorder(order.id);
+      }
+      const errors = await copyOrderToCart(buyer);
+      const okCount = order.items.length - errors.length;
+      setShowBuyerPicker(false);
+      Alert.alert(
+        action === 'reorder' ? 'Đặt lại thành công' : 'Nhân bản thành công',
+        `Đã copy ${okCount}/${order.items.length} sản phẩm vào giỏ hàng.` +
+          (action === 'reorder' ? ' Đơn hàng cũ đã được hủy.' : '') +
+          (errors.length > 0 ? `\nKhông copy được: ${errors.join(', ')}` : ''),
+        [
+          {
+            text: 'Xem giỏ hàng',
+            onPress: () => navigation.navigate('MainTabs', { screen: 'Cart' }),
+          },
+          { text: 'Đóng' },
+        ]
+      );
+      if (action === 'reorder') {
+        const updated = await orderApi.getById(order.id).catch(() => null);
+        if (updated) setOrder(updated);
+      }
+    } catch (err: any) {
+      Alert.alert('Lỗi', err.message || 'Không thể copy đơn hàng vào giỏ hàng');
+      setShowBuyerPicker(false);
+    } finally {
+      setCopying(false);
     }
   };
 
@@ -91,6 +188,21 @@ export function OrderDetailScreen({ route, navigation }: any) {
   const status = order.status as OrderStatus;
   const totalItems = order.items?.reduce((s, i) => s + i.quantity, 0) || 0;
   const subtotal = order.totalAmount - order.deliveryFee + order.discountAmount;
+  const adjustedSubtotal = order.items?.reduce(
+    (s, i) => s + (i.adjustedPrice != null ? i.adjustedPrice : i.price) * i.quantity,
+    0
+  ) || 0;
+
+  const canReorder = (() => {
+    if (!order.orderDate) return false;
+    const ageMs = Date.now() - new Date(order.orderDate).getTime();
+    const within30 = ageMs >= 0 && ageMs <= 30 * 60 * 1000;
+    const unprocessed = ['NEW', 'PENDING', 'PENDING_PAYMENT'].includes(order.status);
+    return within30 && unprocessed;
+  })();
+
+  const selectedBuyer = customers.find(c => c.id === pendingBuyerId)
+    || (pendingBuyerId != null ? { id: pendingBuyerId } as CustomerDTO : null);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.scrollContent}>
@@ -102,9 +214,14 @@ export function OrderDetailScreen({ route, navigation }: any) {
         </View>
         <View style={styles.headerMeta}>
           <InfoRow icon="calendar-outline" label="Ngày đặt" value={orderDate} />
-          <InfoRow icon="cube-outline" label="Loại" value={order.orderType === 'DROPSHIP' ? 'Dropship' : order.orderType} />
-          {order.orderSource && (
-            <InfoRow icon="globe-outline" label="Nguồn" value={order.orderSource} />
+          <InfoRow icon="cube-outline" label="Loại" value={orderTypeLabel(order.orderType)} />
+          <InfoRow icon="globe-outline" label="Nguồn" value={orderSourceLabel(order.orderSource)} />
+          {order.desiredDeliveryDate && (
+            <InfoRow
+              icon="calendar-outline"
+              label="Ngày muốn nhận hàng"
+              value={new Date(order.desiredDeliveryDate).toLocaleString('vi-VN')}
+            />
           )}
         </View>
       </View>
@@ -127,6 +244,7 @@ export function OrderDetailScreen({ route, navigation }: any) {
         <Text style={styles.sectionTitle}>Thanh toán</Text>
         <InfoRow icon="card-outline" label="Phương thức" value={order.paymentMethod} />
         <InfoRow icon="pricetag-outline" label="Mã giảm giá" value={order.promotionCode} />
+        <InfoRow icon="calendar-outline" label="Kỳ hạn nợ điều chỉnh" value={order.debtTermDays != null ? `${order.debtTermDays} ngày` : null} />
         {order.pointsRedeemed != null && order.pointsRedeemed > 0 && (
           <InfoRow icon="gift-outline" label="Điểm sử dụng" value={String(order.pointsRedeemed)} />
         )}
@@ -159,6 +277,11 @@ export function OrderDetailScreen({ route, navigation }: any) {
               <Text style={styles.itemMeta}>
                 {formatPrice(item.price)} x {item.quantity}
               </Text>
+              {item.adjustedPrice != null && (
+                <Text style={styles.itemAdjustedPrice}>
+                  Giá điều chỉnh: {formatPrice(item.adjustedPrice)}
+                </Text>
+              )}
             </View>
             <Text style={styles.itemTotal}>
               {formatPrice(item.price * item.quantity)}
@@ -189,6 +312,15 @@ export function OrderDetailScreen({ route, navigation }: any) {
           <Text style={styles.grandLabel}>Tổng thanh toán</Text>
           <Text style={styles.grandValue}>{formatPrice(order.totalAmount)}</Text>
         </View>
+        <View style={styles.summaryDivider} />
+        <View style={styles.summaryLine}>
+          <Text style={[styles.summaryLabel, { color: Colors.primary, fontWeight: FontWeight.semibold }]}>
+            Tổng tiền điều chỉnh
+          </Text>
+          <Text style={[styles.summaryValue, { color: Colors.primary, fontWeight: FontWeight.bold }]}>
+            {formatPrice(adjustedSubtotal)}
+          </Text>
+        </View>
       </View>
 
       {/* Actions */}
@@ -198,6 +330,115 @@ export function OrderDetailScreen({ route, navigation }: any) {
           <Text style={styles.actionBtnText}>Xác nhận thanh toán</Text>
         </TouchableOpacity>
       )}
+
+      {/* Nhân bản / Đặt lại */}
+      {order.items && order.items.length > 0 && (
+        <View style={styles.reorderSection}>
+          <TouchableOpacity
+            style={[styles.reorderBtn, styles.duplicateBtn]}
+            onPress={() => openBuyerPicker('duplicate')}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="copy-outline" size={18} color={Colors.primary} />
+            <Text style={styles.duplicateBtnText}>Nhân bản</Text>
+          </TouchableOpacity>
+          {canReorder && (
+            <TouchableOpacity
+              style={[styles.reorderBtn, styles.reorderBtnPrimary]}
+              onPress={() => openBuyerPicker('reorder')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="refresh-outline" size={18} color={Colors.white} />
+              <Text style={styles.actionBtnText}>Đặt lại</Text>
+            </TouchableOpacity>
+          )}
+          {!canReorder && (
+            <Text style={styles.reorderHint}>
+              Nút "Đặt lại" chỉ khả dụng trong 30 phút đầu và khi đơn hàng chưa được xử lý.
+            </Text>
+          )}
+        </View>
+      )}
+
+      {/* Buyer picker modal */}
+      <Modal visible={showBuyerPicker} transparent animationType="slide" onRequestClose={() => !copying && setShowBuyerPicker(false)}>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {buyerAction === 'reorder' ? 'Đặt lại — Chọn người mua' : 'Nhân bản — Chọn người mua'}
+              </Text>
+              <TouchableOpacity onPress={() => setShowBuyerPicker(false)} disabled={copying} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Ionicons name="close" size={24} color={Colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalSubtitle}>
+              Mặc định là người mua trên đơn hàng này ({order?.customerName || `#${order?.customerId}`})
+            </Text>
+
+            {loadingCustomers ? (
+              <ActivityIndicator size="large" color={Colors.primary} style={{ marginVertical: 24 }} />
+            ) : customers.length === 0 ? (
+              <Text style={styles.modalEmpty}>Không có người mua nào</Text>
+            ) : (
+              <FlatList
+                data={customers}
+                keyExtractor={(item) => String(item.id)}
+                renderItem={({ item }) => {
+                  const isSelected = item.id === pendingBuyerId;
+                  return (
+                    <TouchableOpacity
+                      style={[styles.customerItem, isSelected && styles.customerItemActive]}
+                      onPress={() => setPendingBuyerId(item.id)}
+                      disabled={copying}
+                    >
+                      <View style={styles.customerItemLeft}>
+                        <Text style={styles.customerItemName}>
+                          {item.organizationName || `KH-${item.id}`}
+                        </Text>
+                        {item.taxCode && <Text style={styles.customerItemSub}>MST: {item.taxCode}</Text>}
+                      </View>
+                      <View style={styles.customerItemRight}>
+                        {isSelected ? (
+                          <Ionicons name="checkmark-circle" size={22} color={Colors.primary} />
+                        ) : (
+                          <View style={styles.customerRadio} />
+                        )}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                }}
+                contentContainerStyle={{ paddingBottom: 16 }}
+              />
+            )}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalCancelBtn]}
+                onPress={() => setShowBuyerPicker(false)}
+                disabled={copying}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.modalCancelText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalConfirmBtn]}
+                onPress={() => handleCopyAction(buyerAction, selectedBuyer)}
+                disabled={copying}
+                activeOpacity={0.85}
+              >
+                {copying ? (
+                  <ActivityIndicator size="small" color={Colors.white} />
+                ) : (
+                  <Text style={styles.modalConfirmText}>
+                    {buyerAction === 'reorder' ? 'Hủy đơn cũ & copy' : 'Copy vào giỏ'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </ScrollView>
   );
 }
@@ -327,6 +568,12 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
   },
+  itemAdjustedPrice: {
+    fontSize: FontSize.xs,
+    color: Colors.primary,
+    fontWeight: FontWeight.semibold,
+    marginTop: 2,
+  },
   itemTotal: {
     fontSize: FontSize.sm,
     fontWeight: FontWeight.bold,
@@ -373,6 +620,142 @@ const styles = StyleSheet.create({
     shadowColor: Colors.primary,
   },
   actionBtnText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+    color: Colors.white,
+  },
+  reorderSection: {
+    marginTop: 4,
+    gap: 10,
+  },
+  reorderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: BorderRadius.md,
+    paddingVertical: 14,
+  },
+  duplicateBtn: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  duplicateBtnText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+    color: Colors.primary,
+  },
+  reorderBtnPrimary: {
+    backgroundColor: Colors.primary,
+    ...Shadow.md,
+    shadowColor: Colors.primary,
+  },
+  reorderHint: {
+    fontSize: FontSize.xs,
+    color: Colors.textTertiary,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: Colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  modalContainer: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: BorderRadius.xl,
+    borderTopRightRadius: BorderRadius.xl,
+    padding: 16,
+    paddingBottom: 32,
+    maxHeight: '75%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  modalTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+  },
+  modalSubtitle: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginBottom: 12,
+  },
+  modalEmpty: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginVertical: 24,
+  },
+  customerItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    marginBottom: 8,
+  },
+  customerItemActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primarySoft,
+  },
+  customerItemLeft: {
+    flex: 1,
+  },
+  customerItemName: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textPrimary,
+  },
+  customerItemSub: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  customerItemRight: {
+    marginLeft: 8,
+  },
+  customerRadio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: Colors.border,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 12,
+  },
+  modalBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 13,
+    borderRadius: BorderRadius.md,
+  },
+  modalCancelBtn: {
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  modalCancelText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textSecondary,
+  },
+  modalConfirmBtn: {
+    backgroundColor: Colors.primary,
+    ...Shadow.sm,
+  },
+  modalConfirmText: {
     fontSize: FontSize.md,
     fontWeight: FontWeight.bold,
     color: Colors.white,

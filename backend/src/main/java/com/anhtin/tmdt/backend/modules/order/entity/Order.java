@@ -85,6 +85,12 @@ public class Order {
     @Column(name = "desired_delivery_date")
     private LocalDateTime desiredDeliveryDate;
 
+    @Column(name = "cancel_reason")
+    private String cancelReason;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
     @Column(name = "updated_date")
     private LocalDateTime updatedDate = LocalDateTime.now();
 
@@ -138,4 +144,8 @@ public class Order {
     public void setDesiredDeliveryDate(LocalDateTime desiredDeliveryDate) { this.desiredDeliveryDate = desiredDeliveryDate; }
     public LocalDateTime getUpdatedDate() { return updatedDate; }
     public void setUpdatedDate(LocalDateTime updatedDate) { this.updatedDate = updatedDate; }
+    public String getCancelReason() { return cancelReason; }
+    public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
+    public LocalDateTime getCancelledAt() { return cancelledAt; }
+    public void setCancelledAt(LocalDateTime cancelledAt) { this.cancelledAt = cancelledAt; }
 }

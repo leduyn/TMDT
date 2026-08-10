@@ -20,4 +20,8 @@ export const orderApi = {
     fetchJSON<{ message: string }>(`/api/orders/${id}/confirm-payment`, {
       method: 'POST',
     }),
+  reorder: (id: number) =>
+    fetchJSON<OrderDTO>(`/api/orders/${id}/reorder`, {
+      method: 'POST',
+    }),
 };

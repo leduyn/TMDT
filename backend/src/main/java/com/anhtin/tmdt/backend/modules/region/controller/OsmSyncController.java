@@ -1,8 +1,6 @@
 package com.anhtin.tmdt.backend.modules.region.controller;
 
-import com.anhtin.tmdt.backend.modules.region.dto.OsmProvinceStatusDTO;
-import com.anhtin.tmdt.backend.modules.region.dto.OsmSyncRequest;
-import com.anhtin.tmdt.backend.modules.region.dto.PaginatedAddressesDTO;
+import com.anhtin.tmdt.backend.modules.region.dto.*;
 import com.anhtin.tmdt.backend.modules.region.service.OsmSyncService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -22,8 +20,7 @@ public class OsmSyncController {
     @PostMapping("/sync")
     public Map<String, Object> startSync(@RequestBody(required = false) OsmSyncRequest request) {
         try {
-            List<Long> codes = request != null ? request.getProvinceCodes() : null;
-            return osmSyncService.startSync(codes);
+            return osmSyncService.startSync(request);
         } catch (IllegalStateException e) {
             throw new SyncBusyException(e.getMessage());
         }
@@ -32,6 +29,16 @@ public class OsmSyncController {
     @GetMapping("/status")
     public List<OsmProvinceStatusDTO> getStatus() {
         return osmSyncService.getAllStatus();
+    }
+
+    @GetMapping("/progress")
+    public OsmSyncProgressDTO getProgress() {
+        return osmSyncService.getProgress();
+    }
+
+    @GetMapping("/districts")
+    public List<OsmDistrictStatusDTO> getDistricts(@RequestParam Long provinceCode) {
+        return osmSyncService.getDistrictStatus(provinceCode);
     }
 
     @GetMapping("/addresses")

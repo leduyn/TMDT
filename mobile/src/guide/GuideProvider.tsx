@@ -169,7 +169,7 @@ export function GuideProvider({ children }: { children: React.ReactNode }) {
     if (guide.condition?.role && guide.condition.role.length > 0) {
       console.log('GUIDE_DEBUG: checking role', userRole, 'against', guide.condition.role);
       if (!userRole || !guide.condition.role.includes(userRole)) { Alert.alert('Debug', `Role mismatch: userRole=${userRole}, required=${guide.condition.role}`); return; }
-      if (userRole === 'AGENCY' && !agencyId) { Alert.alert('Debug', 'Agency ID is null'); return; }
+      if (userRole === 'ROLE_AGENCY' && !agencyId) { Alert.alert('Debug', 'Agency ID is null'); return; }
     }
 
     Alert.alert('Guide', `Starting: ${guide.title} (${guide.steps.length} steps)`);

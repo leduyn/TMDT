@@ -1,0 +1,4 @@
+# COMPLETE ADDRESS DATA MODEL REPORT
+Project: D:\Java lean\TMDT
+
+## 1. OSMADDRESS ENTITY (table: `os

@@ -1,0 +1,4 @@
+database_url: postgresql://postgres:123456@localhost:5432/vinago_db
+input_dir: osm_addresses
+batch_size: 500
+delay: 0

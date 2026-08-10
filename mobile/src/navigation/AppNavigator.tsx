@@ -10,6 +10,7 @@ import { CustomTabBar2 } from '../components/CustomTabBar2';
 
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
+import { WelcomeScreen } from '../screens/auth/WelcomeScreen';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { CategoryListScreen } from '../screens/products/CategoryListScreen';
 import { OpenCategoriesScreen } from '../screens/products/OpenCategoriesScreen';
@@ -23,6 +24,7 @@ import { PromotionsScreen } from '../screens/promotions/PromotionsScreen';
 import { NotificationsScreen } from '../screens/notifications/NotificationsScreen';
 import { ProfileScreen } from '../screens/profile/ProfileScreen';
 import { OrderDetailScreen } from '../screens/orders/OrderDetailScreen';
+import { StaffManagementScreen } from '../screens/agency/StaffManagementScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -67,6 +69,7 @@ export function AppNavigator() {
           </>
         ) : (
           <>
+            <Stack.Screen name="Welcome" component={WelcomeScreen} options={{ headerShown: false }} />
             <Stack.Screen name="MainTabs" component={HomeTabs} options={{ headerShown: false, title: '' }} />
             <Stack.Screen
               name="CategoryList"
@@ -112,6 +115,11 @@ export function AppNavigator() {
               name="OrderDetail"
               component={OrderDetailScreen}
               options={{ title: 'Chi tiết đơn hàng' }}
+            />
+            <Stack.Screen
+              name="StaffManagement"
+              component={StaffManagementScreen}
+              options={{ title: 'Quản lý nhân viên' }}
             />
           </>
         )}

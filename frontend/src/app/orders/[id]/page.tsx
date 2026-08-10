@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { orderApi, OrderDTO, customerApi } from '@/lib/api';
+import { orderApi, OrderDTO, OrderStatusHistoryDTO, customerApi } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import GlassCard from '@/components/ui/GlassCard';
 import Badge, { BadgeType } from '@/components/ui/Badge';
@@ -18,7 +18,11 @@ import {
   Phone,
   FileText,
   CreditCard,
-  AlertTriangle
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Tag,
+  ShoppingBag
 } from 'lucide-react';
 
 export default function OrderDetailPage() {
@@ -26,13 +30,33 @@ export default function OrderDetailPage() {
   const router = useRouter();
   const { user } = useAuth();
   const [order, setOrder] = useState<OrderDTO | null>(null);
+  const [history, setHistory] = useState<OrderStatusHistoryDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [activatingCustomer, setActivatingCustomer] = useState(false);
+  const [showHistoryDetails, setShowHistoryDetails] = useState(false);
 
   useEffect(() => {
     if (id) fetchOrder();
   }, [id]);
+
+  const fetchOrder = async () => {
+    setLoading(true);
+    try {
+      const data = await orderApi.getById(Number(id));
+      setOrder(data);
+      try {
+        const histData = await orderApi.getHistory(Number(id));
+        setHistory(histData || []);
+      } catch (e) {
+        console.error('Failed to fetch order history', e);
+      }
+    } catch (error) {
+      console.error('Failed to fetch order', error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleActivateCustomer = async () => {
     if (!order || !confirm('Kích hoạt khách hàng này?')) return;
@@ -47,18 +71,6 @@ export default function OrderDetailPage() {
     }
   };
 
-  const fetchOrder = async () => {
-    setLoading(true);
-    try {
-      const data = await orderApi.getById(Number(id));
-      setOrder(data);
-    } catch (error) {
-      console.error('Failed to fetch order', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleUpdateStatus = async (newStatus: string) => {
     if (!order || !confirm(`Bạn có chắc muốn chuyển trạng thái đơn hàng sang ${newStatus}?`)) return;
     
@@ -66,6 +78,7 @@ export default function OrderDetailPage() {
     try {
       const updated = await orderApi.updateStatus(order.id, newStatus);
       setOrder(updated);
+      fetchOrder();
     } catch (error) {
       alert('Cập nhật trạng thái thất bại: ' + error);
     } finally {
@@ -94,9 +107,11 @@ export default function OrderDetailPage() {
       case 'NEW':
       case 'PENDING': type = 'warning'; label = 'Chờ xử lý'; break;
       case 'PROCESSING': type = 'primary'; label = 'Đang xử lý'; break;
+      case 'SHIPPING': type = 'primary'; label = 'Đang giao hàng'; break;
       case 'PENDING_PAYMENT': type = 'info'; label = 'Chờ thanh toán'; break;
       case 'COMPLETED': type = 'success'; label = 'Hoàn thành'; break;
       case 'CANCELLED': type = 'error'; label = 'Đã hủy'; break;
+      case 'RETURNED': type = 'error'; label = 'Đã trả hàng'; break;
     }
     return <Badge label={label} type={type} />;
   };
@@ -117,34 +132,98 @@ export default function OrderDetailPage() {
     }
   };
 
+  const orderTypeLabel = (t?: string) => {
+    return t === 'HEN_GIAO' ? 'Hẹn giao' : 'Giao ngay';
+  };
+
+  const orderSourceLabel = (s?: string) => {
+    if (!s) return 'CMS';
+    const normalized = s.toUpperCase();
+    if (normalized === 'APP' || normalized === 'MOBILE') return 'App';
+    if (normalized === 'WEB' || normalized === 'NVKD' || normalized === 'CMS') return 'CMS';
+    return s;
+  };
+
+  // Order Stepper Status mapping
+  const steps = [
+    { key: 'PENDING', label: 'Chờ xử lý', desc: 'Đơn hàng đã tạo' },
+    { key: 'PROCESSING', label: 'Đang xử lý', desc: 'Chuẩn bị hàng' },
+    { key: 'SHIPPING', label: 'Đang giao hàng', desc: 'Đang vận chuyển' },
+    { key: 'COMPLETED', label: 'Hoàn thành', desc: 'Đơn hàng hoàn tất' },
+  ];
+
+  const getStepState = (stepKey: string) => {
+    const statusOrder = ['NEW', 'PENDING', 'PROCESSING', 'SHIPPING', 'COMPLETED'];
+    const currentIdx = statusOrder.indexOf(order.status === 'NEW' ? 'PENDING' : order.status);
+    const stepIdx = statusOrder.indexOf(stepKey);
+
+    if (order.status === 'CANCELLED' || order.status === 'RETURNED') {
+      return 'cancelled';
+    }
+    if (currentIdx === -1) return 'pending';
+    if (stepIdx < currentIdx) return 'completed';
+    if (stepIdx === currentIdx) return 'current';
+    return 'pending';
+  };
+
+  const getStepTime = (stepKey: string) => {
+    if (!order) return null;
+
+    const match = history.find(h => h.toStatus === stepKey || (stepKey === 'PENDING' && h.toStatus === 'NEW'));
+    if (match && match.changedAt) {
+      return new Date(match.changedAt).toLocaleString('vi-VN', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    if (stepKey === 'PENDING' && order.orderDate) {
+      return new Date(order.orderDate).toLocaleString('vi-VN', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    const state = getStepState(stepKey);
+    if ((state === 'current' || state === 'completed') && order.updatedDate) {
+      return new Date(order.updatedDate).toLocaleString('vi-VN', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    return null;
+  };
+
   return (
     <div className="container">
-      <div style={{ marginBottom: 24 }}>
+      {/* Back button */}
+      <div style={{ marginBottom: 20 }}>
         <button 
           onClick={() => router.back()} 
           style={{ 
-            display: 'flex', alignItems: 'center', gap: 8, 
+            display: 'inline-flex', alignItems: 'center', gap: 8, 
             background: 'none', border: 'none', color: 'var(--text-secondary)',
-            cursor: 'pointer', fontSize: '0.95rem'
+            cursor: 'pointer', fontSize: '0.95rem', fontWeight: 500
           }}
         >
           <ArrowLeft size={18} />
-          Quay lại danh sách
+          Quay lại danh sách đơn hàng
         </button>
       </div>
 
+      {/* Customer Not Active Warning */}
       {customerNotActive && (
         <div style={{
-          display: 'flex', alignItems: 'center', gap: 10,
-          background: 'rgba(234,179,8,0.1)', border: '1px solid rgba(234,179,8,0.3)',
-          borderRadius: 8, padding: '12px 16px', marginBottom: 20,
+          display: 'flex', alignItems: 'center', gap: 12,
+          background: 'rgba(234,179,8,0.12)', border: '1px solid rgba(234,179,8,0.3)',
+          borderRadius: 12, padding: '14px 20px', marginBottom: 24,
         }}>
-          <AlertTriangle size={20} style={{ color: 'var(--warning)', flexShrink: 0 }} />
+          <AlertTriangle size={22} style={{ color: 'var(--warning)', flexShrink: 0 }} />
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 600, color: 'var(--warning)', marginBottom: 2 }}>Khách hàng chưa được kích hoạt</div>
             <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              Khách hàng đang ở trạng thái: <strong>{customerStatusLabel(order.customerStatus!)}</strong>.
-              Cần kích hoạt khách hàng trước khi xác nhận đơn hàng.
+              Khách hàng đang ở trạng thái: <strong>{customerStatusLabel(order.customerStatus!)}</strong>. Cần kích hoạt trước khi xử lý đơn.
             </div>
           </div>
           <button
@@ -158,19 +237,21 @@ export default function OrderDetailPage() {
         </div>
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, gap: 20 }}>
+      {/* Header Info & Action Buttons */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 24 }}>
         <div>
-          <h1 style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <h1 style={{ marginBottom: 6, display: 'flex', alignItems: 'center', gap: 12, fontSize: '1.75rem' }}>
             Đơn hàng #{order.id}
             {getStatusBadge(order.status)}
           </h1>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            Đặt lúc: {order.orderDate ? new Date(order.orderDate).toLocaleString('vi-VN') : '—'}
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+            Ngày đặt: <strong>{order.orderDate ? new Date(order.orderDate).toLocaleString('vi-VN') : '—'}</strong>
+            {order.createdByName && <> • Người tạo: <strong>{order.createdByName}</strong></>}
           </p>
         </div>
 
-        {canUpdateStatus && order.status !== 'COMPLETED' && order.status !== 'CANCELLED' && (
-          <div style={{ display: 'flex', gap: 12 }}>
+        {canUpdateStatus && order.status !== 'COMPLETED' && order.status !== 'CANCELLED' && order.status !== 'RETURNED' && (
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {(order.status === 'PENDING' || order.status === 'NEW') && (
               <button 
                 className="btn btn-primary" 
@@ -178,10 +259,19 @@ export default function OrderDetailPage() {
                 disabled={updating || customerNotActive}
                 title={customerNotActive ? 'Khách hàng chưa được kích hoạt' : ''}
               >
-                Xác nhận đơn hàng
+                Xác nhận & Xử lý
               </button>
             )}
             {order.status === 'PROCESSING' && (
+              <button 
+                className="btn btn-primary" 
+                onClick={() => handleUpdateStatus('SHIPPING')}
+                disabled={updating}
+              >
+                Giao hàng
+              </button>
+            )}
+            {order.status === 'SHIPPING' && (
               <button 
                 className="btn btn-success" 
                 onClick={() => handleUpdateStatus('COMPLETED')}
@@ -210,146 +300,163 @@ export default function OrderDetailPage() {
         )}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 350px', gap: 24 }}>
-        {/* Main Content: Items */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          <GlassCard title="Danh sách sản phẩm" icon={<Package size={20} />}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                  <th style={{ padding: '12px', textAlign: 'left', color: 'var(--text-secondary)' }}>Sản phẩm</th>
-                  <th style={{ padding: '12px', textAlign: 'center', color: 'var(--text-secondary)' }}>Số lượng</th>
-                  <th style={{ padding: '12px', textAlign: 'right', color: 'var(--text-secondary)' }}>Đơn giá</th>
-                  <th style={{ padding: '12px', textAlign: 'right', color: 'var(--text-secondary)' }}>Thành tiền</th>
-                </tr>
-              </thead>
-              <tbody>
-                {order.items.map((item) => (
-                  <tr key={item.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '16px 12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        {item.productImageUrl ? (
-                          <img src={item.productImageUrl} alt={item.productName} style={{ width: 48, height: 48, borderRadius: 8, objectFit: 'cover' }} />
-                        ) : (
-                          <div style={{ width: 48, height: 48, background: 'rgba(255,255,255,0.05)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <Package size={20} style={{ opacity: 0.3 }} />
-                          </div>
-                        )}
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{item.productName}</div>
-                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>ID: {item.productId}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ padding: '16px 12px', textAlign: 'center' }}>x{item.quantity}</td>
-                    <td style={{ padding: '16px 12px', textAlign: 'right' }}>{(item.price ?? 0).toLocaleString()}đ</td>
-                    <td style={{ padding: '16px 12px', textAlign: 'right', fontWeight: 600 }}>{((item.price ?? 0) * (item.quantity ?? 0)).toLocaleString()}đ</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div style={{ padding: '24px 12px', display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-end' }}>
-              <div style={{ display: 'flex', gap: 40, color: 'var(--text-secondary)' }}>
-                <span>Tạm tính (hàng):</span>
-                <span style={{ minWidth: 100, textAlign: 'right' }}>{((order.totalAmount ?? 0) - (order.deliveryFee ?? 0) + (order.discountAmount ?? 0)).toLocaleString()}đ</span>
-              </div>
-              {(order.discountAmount ?? 0) > 0 && (
-                <div style={{ display: 'flex', gap: 40, color: 'var(--error)' }}>
-                  <span>Giảm giá ({order.promotionCode || 'Loyalty'}):</span>
-                  <span style={{ minWidth: 100, textAlign: 'right' }}>-{(order.discountAmount ?? 0).toLocaleString()}đ</span>
-                </div>
-              )}
-              <div style={{ display: 'flex', gap: 40, color: 'var(--text-secondary)' }}>
-                <span>Phí giao hàng:</span>
-                <span style={{ minWidth: 100, textAlign: 'right' }}>{(order.deliveryFee ?? 0).toLocaleString()}đ</span>
-              </div>
-              <div style={{ display: 'flex', gap: 40, fontSize: '1.25rem', fontWeight: 800, marginTop: 8 }}>
-                <span>Tổng cộng:</span>
-                <span className="gradient-text" style={{ minWidth: 100, textAlign: 'right' }}>{(order.totalAmount ?? 0).toLocaleString()}đ</span>
-              </div>
-            </div>
-          </GlassCard>
-
-          {/* Timeline Placeholder */}
-          <GlassCard title="Lịch sử đơn hàng" icon={<Clock size={20} />}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, padding: '10px 0' }}>
-              <div style={{ display: 'flex', gap: 16 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                  <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--success)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                    <CheckCircle2 size={14} />
-                  </div>
-                  <div style={{ width: 2, flex: 1, background: order.status !== 'PENDING' ? 'var(--primary)' : 'var(--border)', margin: '4px 0' }}></div>
-                </div>
-                <div>
-                  <div style={{ fontWeight: 600 }}>Đã đặt hàng</div>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{order.orderDate ? new Date(order.orderDate).toLocaleString('vi-VN') : '—'}</div>
-                </div>
-              </div>
-
-              {(order.status !== 'PENDING' && order.status !== 'NEW') && order.status !== 'CANCELLED' && (
-                <div style={{ display: 'flex', gap: 16 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                      <Truck size={14} />
-                    </div>
-                    <div style={{ width: 2, flex: 1, background: order.status === 'COMPLETED' ? 'var(--success)' : 'var(--border)', margin: '4px 0' }}></div>
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>Đang xử lý</div>
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Hệ thống đang chuẩn bị hàng</div>
-                  </div>
-                </div>
-              )}
-
-              {order.status === 'COMPLETED' && (
-                <div style={{ display: 'flex', gap: 16 }}>
-                  <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--success)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                    <CheckCircle2 size={14} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>Giao hàng thành công</div>
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Đơn hàng đã hoàn tất</div>
-                  </div>
-                </div>
-              )}
-
-              {order.status === 'CANCELLED' && (
-                <div style={{ display: 'flex', gap: 16 }}>
-                  <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--error)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                    <XCircle size={14} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>Đã hủy</div>
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Đơn hàng đã bị hủy bỏ</div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </GlassCard>
-
-          {order.status === 'COMPLETED' && (
-            <OrderDebtsSection orderId={order.id} />
+      {/* Top Section 1: Lịch sử đơn hàng Trải ngang (Horizontal Stepper) */}
+      <GlassCard style={{ padding: 24, marginBottom: 24 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, fontSize: '1.1rem' }}>
+            <Clock size={20} style={{ color: 'var(--primary)' }} />
+            <span>Lịch sử & Hành trình đơn hàng</span>
+          </div>
+          {history.length > 0 && (
+            <button 
+              onClick={() => setShowHistoryDetails(!showHistoryDetails)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6,
+                background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border)',
+                borderRadius: 8, padding: '6px 12px', fontSize: '0.85rem',
+                color: 'var(--text-secondary)', cursor: 'pointer'
+              }}
+            >
+              <span>{showHistoryDetails ? 'Ẩn chi tiết nhật ký' : 'Xem nhật ký thay đổi'}</span>
+              {showHistoryDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
           )}
         </div>
 
-        {/* Sidebar Info */}
+        {/* Horizontal Timeline Bar */}
+        {order.status === 'CANCELLED' ? (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 14,
+            background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)',
+            borderRadius: 12, padding: '16px 20px', color: '#ef4444'
+          }}>
+            <XCircle size={24} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>Đơn hàng đã bị HỦY</div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                Sản phẩm trong đơn hàng đã được hoàn trả tồn kho tự động.
+              </div>
+            </div>
+          </div>
+        ) : order.status === 'RETURNED' ? (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 14,
+            background: 'rgba(168, 85, 247, 0.1)', border: '1px solid rgba(168, 85, 247, 0.3)',
+            borderRadius: 12, padding: '16px 20px', color: '#a855f7'
+          }}>
+            <XCircle size={24} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>Đơn hàng ĐÃ TRẢ HÀNG</div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                Hàng hóa đã được nhập lại kho và ghi nhận hoàn trả.
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div style={{ padding: '10px 10px 20px 10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
+              {steps.map((st, index) => {
+                const state = getStepState(st.key);
+                const isCompleted = state === 'completed';
+                const isCurrent = state === 'current';
+                const isLast = index === steps.length - 1;
+                const stepTime = getStepTime(st.key);
+
+                return (
+                  <React.Fragment key={st.key}>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 2, flex: 1, textCenter: 'center' }}>
+                      <div style={{
+                        width: 42, height: 42, borderRadius: '50%',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontWeight: 700, fontSize: 16, transition: 'all 0.3s',
+                        background: isCompleted ? '#10b981' : isCurrent ? 'var(--primary)' : 'rgba(255,255,255,0.08)',
+                        color: isCompleted || isCurrent ? 'white' : 'var(--text-muted)',
+                        boxShadow: isCurrent ? '0 0 15px rgba(59, 130, 246, 0.5)' : 'none',
+                        border: isCurrent ? '2px solid white' : '1px solid var(--border)'
+                      }}>
+                        {isCompleted ? <CheckCircle2 size={20} /> : index + 1}
+                      </div>
+                      <div style={{ marginTop: 10, textAlign: 'center' }}>
+                        <div style={{ fontWeight: isCurrent ? 700 : 600, fontSize: '0.9rem', color: isCurrent ? 'var(--text-primary)' : isCompleted ? '#10b981' : 'var(--text-muted)' }}>
+                          {st.label}
+                        </div>
+                        {stepTime ? (
+                          <div style={{ fontSize: '0.78rem', color: isCompleted || isCurrent ? '#3b82f6' : 'var(--text-muted)', marginTop: 4, fontWeight: 600 }}>
+                            {stepTime}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                            {st.desc}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {!isLast && (
+                      <div style={{
+                        flex: 1, height: 3, marginTop: -24,
+                        background: isCompleted ? '#10b981' : 'rgba(255,255,255,0.1)',
+                        transition: 'all 0.3s'
+                      }} />
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Detailed History Log Table Expandable */}
+        {showHistoryDetails && history.length > 0 && (
+          <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 12, color: 'var(--text-secondary)' }}>Nhật ký thay đổi trạng thái:</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {history.map((h) => (
+                <div key={h.id} style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: '10px 14px', background: 'rgba(255,255,255,0.03)',
+                  border: '1px solid var(--border)', borderRadius: 8, fontSize: '0.85rem'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div style={{ fontWeight: 600, color: 'var(--primary)' }}>
+                      {h.fromStatus ? `${h.fromStatus} ➔ ${h.toStatus}` : h.toStatus}
+                    </div>
+                    {h.note && <span style={{ color: 'var(--text-secondary)' }}>- {h.note}</span>}
+                  </div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', display: 'flex', gap: 16 }}>
+                    <span>Thực hiện: <strong>{h.changedByName || 'Hệ thống'}</strong></span>
+                    <span>{h.changedAt ? new Date(h.changedAt).toLocaleString('vi-VN') : '—'}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </GlassCard>
+
+      {/* Main Grid: LEFT Column (350px) for Buyer, Shipping Address, Additional Info. RIGHT Column (1fr) for Order Items & Debts */}
+      <div style={{ display: 'grid', gridTemplateColumns: '350px 1fr', gap: 24, alignItems: 'start' }}>
+        
+        {/* LEFT COLUMN: Sidebar Info (Người mua, Địa chỉ giao hàng, Thông tin bổ sung) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          
+          {/* 1. Thông tin người mua */}
           <GlassCard title="Thông tin người mua" icon={<User size={20} />}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>Tên người mua</div>
-                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <User size={16} />
-                  {order.customerName}
+                <div style={{ fontWeight: 600, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <User size={16} style={{ color: 'var(--primary)' }} />
+                  {order.customerName || 'N/A'}
                 </div>
               </div>
+
               <div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>Trạng thái khách hàng</div>
                 <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{
                     display: 'inline-block', width: 8, height: 8, borderRadius: '50%',
-                    background: order.customerStatus === 'ACTIVE' ? 'var(--success)'
+                    background: order.customerStatus === 'ACTIVE' ? '#10b981'
                       : order.customerStatus === 'PENDING' ? 'var(--warning)'
                       : order.customerStatus === 'REJECTED' ? 'var(--error)'
                       : 'var(--text-muted)',
@@ -357,11 +464,12 @@ export default function OrderDetailPage() {
                   {customerStatusLabel(order.customerStatus || 'UNKNOWN')}
                 </div>
               </div>
+
               {order.agencyName && (
                 <div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>Khách hàng quản lý</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>Khách hàng / Đại lý xử lý</div>
                   <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <FileText size={16} />
+                    <FileText size={16} style={{ color: 'var(--primary)' }} />
                     {order.agencyName}
                   </div>
                 </div>
@@ -369,9 +477,10 @@ export default function OrderDetailPage() {
             </div>
           </GlassCard>
 
+          {/* 2. Địa chỉ giao hàng */}
           <GlassCard title="Địa chỉ giao hàng" icon={<MapPin size={20} />}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-              <MapPin size={20} style={{ color: 'var(--primary)', marginTop: 4 }} />
+              <MapPin size={20} style={{ color: 'var(--primary)', marginTop: 2, flexShrink: 0 }} />
               <div>
                 <div style={{ fontWeight: 600, marginBottom: 4 }}>Địa chỉ nhận hàng</div>
                 <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
@@ -381,23 +490,107 @@ export default function OrderDetailPage() {
             </div>
           </GlassCard>
 
+          {/* 3. Thông tin bổ sung */}
           <GlassCard title="Thông tin bổ sung" icon={<FileText size={20} />}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Loại đơn:</span>
-                <span style={{ fontWeight: 500 }}>{order.orderType === 'DROPSHIP' ? 'Dropship' : 'Marketplace'}</span>
+                <span style={{ color: 'var(--text-muted)' }}>Loại đơn hàng:</span>
+                <span style={{ fontWeight: 600 }}>{orderTypeLabel(order.orderType)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Mã giảm giá:</span>
-                <span style={{ fontWeight: 500 }}>{order.promotionCode || '—'}</span>
+                <span style={{ color: 'var(--text-muted)' }}>Phương thức thanh toán:</span>
+                <span style={{ fontWeight: 600 }}>{order.paymentMethod || 'Tín dụng / Công nợ'}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Điểm sử dụng:</span>
-                <span style={{ fontWeight: 500 }}>{order.pointsRedeemed || 0}</span>
+                <span style={{ color: 'var(--text-muted)' }}>Nguồn đơn:</span>
+                <span style={{ fontWeight: 600 }}>{orderSourceLabel(order.orderSource)}</span>
+              </div>
+              {order.desiredDeliveryDate && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Ngày hẹn giao:</span>
+                  <span style={{ fontWeight: 600 }}>{new Date(order.desiredDeliveryDate).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Mã khuyến mãi:</span>
+                <span style={{ fontWeight: 600, color: order.promotionCode ? 'var(--primary)' : 'inherit' }}>{order.promotionCode || '—'}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Điểm tích lũy sử dụng:</span>
+                <span style={{ fontWeight: 600 }}>{order.pointsRedeemed || 0} điểm</span>
               </div>
             </div>
           </GlassCard>
         </div>
+
+        {/* RIGHT COLUMN: Items Table & Debts */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          {/* Products List */}
+          <GlassCard title="Danh sách sản phẩm" icon={<Package size={20} />}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                  <th style={{ padding: '12px', textAlign: 'left', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Sản phẩm</th>
+                  <th style={{ padding: '12px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Số lượng</th>
+                  <th style={{ padding: '12px', textAlign: 'right', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Đơn giá</th>
+                  <th style={{ padding: '12px', textAlign: 'right', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Thành tiền</th>
+                </tr>
+              </thead>
+              <tbody>
+                {order.items.map((item) => (
+                  <tr key={item.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <td style={{ padding: '14px 12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        {item.productImageUrl ? (
+                          <img src={item.productImageUrl} alt={item.productName} style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover' }} />
+                        ) : (
+                          <div style={{ width: 44, height: 44, background: 'rgba(255,255,255,0.05)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <Package size={20} style={{ opacity: 0.4 }} />
+                          </div>
+                        )}
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>{item.productName}</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Mã SP: {item.productId}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td style={{ padding: '14px 12px', textAlign: 'center', fontWeight: 600 }}>x{item.quantity}</td>
+                    <td style={{ padding: '14px 12px', textAlign: 'right' }}>{(item.price ?? 0).toLocaleString()}đ</td>
+                    <td style={{ padding: '14px 12px', textAlign: 'right', fontWeight: 700 }}>{((item.price ?? 0) * (item.quantity ?? 0)).toLocaleString()}đ</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {/* Calculations Summary */}
+            <div style={{ padding: '20px 12px 10px 12px', display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-end' }}>
+              <div style={{ display: 'flex', gap: 40, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                <span>Tạm tính (tiền hàng):</span>
+                <span style={{ minWidth: 120, textAlign: 'right', fontWeight: 500 }}>{((order.totalAmount ?? 0) - (order.deliveryFee ?? 0) + (order.discountAmount ?? 0)).toLocaleString()}đ</span>
+              </div>
+              {(order.discountAmount ?? 0) > 0 && (
+                <div style={{ display: 'flex', gap: 40, color: 'var(--error)', fontSize: '0.9rem' }}>
+                  <span>Giảm giá ({order.promotionCode || 'Loyalty'}):</span>
+                  <span style={{ minWidth: 120, textAlign: 'right', fontWeight: 600 }}>-{(order.discountAmount ?? 0).toLocaleString()}đ</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 40, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                <span>Phí vận chuyển:</span>
+                <span style={{ minWidth: 120, textAlign: 'right', fontWeight: 500 }}>{(order.deliveryFee ?? 0).toLocaleString()}đ</span>
+              </div>
+              <div style={{ display: 'flex', gap: 40, fontSize: '1.25rem', fontWeight: 800, marginTop: 6, paddingTop: 10, borderTop: '1px solid var(--border)', width: '100%', justifyContent: 'flex-end' }}>
+                <span>Tổng cộng thanh toán:</span>
+                <span className="gradient-text" style={{ minWidth: 120, textAlign: 'right' }}>{(order.totalAmount ?? 0).toLocaleString()}đ</span>
+              </div>
+            </div>
+          </GlassCard>
+
+          {/* Order Debts Section */}
+          {order.status === 'COMPLETED' && (
+            <OrderDebtsSection orderId={order.id} />
+          )}
+        </div>
+
       </div>
     </div>
   );

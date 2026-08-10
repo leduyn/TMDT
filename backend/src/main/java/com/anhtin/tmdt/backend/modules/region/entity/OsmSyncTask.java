@@ -39,6 +39,18 @@ public class OsmSyncTask extends BaseRegionEntity {
     @Column(name = "output_file_path")
     private String outputFilePath;
 
+    @Column(name = "district_code")
+    private Long districtCode;
+
+    @Column(name = "district_name")
+    private String districtName;
+
+    @Column(name = "synced_count")
+    private Integer syncedCount = 0;
+
+    @Column(name = "task_order")
+    private Integer taskOrder = 0;
+
     public OsmSyncTask() {}
 
     public Long getId() { return id; }
@@ -67,4 +79,16 @@ public class OsmSyncTask extends BaseRegionEntity {
 
     public String getOutputFilePath() { return outputFilePath; }
     public void setOutputFilePath(String outputFilePath) { this.outputFilePath = outputFilePath; }
+
+    public Long getDistrictCode() { return districtCode; }
+    public void setDistrictCode(Long districtCode) { this.districtCode = districtCode; }
+
+    public String getDistrictName() { return districtName; }
+    public void setDistrictName(String districtName) { this.districtName = districtName; }
+
+    public Integer getSyncedCount() { return syncedCount; }
+    public void setSyncedCount(Integer syncedCount) { this.syncedCount = syncedCount; }
+
+    public Integer getTaskOrder() { return taskOrder; }
+    public void setTaskOrder(Integer taskOrder) { this.taskOrder = taskOrder; }
 }

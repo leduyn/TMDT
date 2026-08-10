@@ -27,3 +27,17 @@ Thumbs.db
 
 # Large data files
 *.geojson
+
+# Python
+__pycache__/
+*.pyc
+
+# Logs
+*.log
+
+# OSM downloaded data
+osm_addresses/
+backend/osm_addresses/
+
+# Temp
+^

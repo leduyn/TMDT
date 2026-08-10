@@ -5,16 +5,15 @@ import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
 import { addressApi, SyncStatusDTO, SyncHistoryDTO } from '@/modules/address/addressApi';
 import AddressConvertTool from '@/modules/address/AddressConvertTool';
-import AddressMappingTool from '@/modules/address/AddressMappingTool';
 import ProvinceMappingTool from '@/modules/address/ProvinceMappingTool';
 import WardMappingTool from '@/modules/address/WardMappingTool';
 import OsmSyncTool from '@/modules/address/OsmSyncTool';
 import PageHeader from '@/components/ui/PageHeader';
 import GlassCard from '@/components/ui/GlassCard';
 import Badge from '@/components/ui/Badge';
-import { RefreshCw, History, ArrowLeftRight, Map, Building2, Layers, Globe, Loader2, CheckCircle, XCircle, Clock } from 'lucide-react';
+import { RefreshCw, History, ArrowLeftRight, Building2, Layers, Globe, Loader2, CheckCircle, XCircle, Clock } from 'lucide-react';
 
-type Tab = 'sync' | 'convert' | 'map' | 'province-map' | 'ward-map' | 'osm';
+type Tab = 'sync' | 'convert' | 'province-map' | 'ward-map' | 'osm';
 
 export default function AdminAddressPage() {
   const [activeTab, setActiveTab] = useState<Tab>('sync');
@@ -126,17 +125,7 @@ export default function AdminAddressPage() {
           >
             <ArrowLeftRight size={18} /> Chuyển đổi
           </button>
-          <button
-            onClick={() => setActiveTab('map')}
-            style={{
-              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
-              background: activeTab === 'map' ? 'var(--accent)' : 'transparent',
-              color: activeTab === 'map' ? 'white' : 'var(--text-muted)',
-              fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, transition: 'all 0.3s',
-            }}
-          >
-            <Map size={18} /> Map phường
-          </button>
+
           <button
             onClick={() => setActiveTab('province-map')}
             style={{
@@ -294,19 +283,7 @@ export default function AdminAddressPage() {
               <AddressConvertTool />
             </GlassCard>
           </div>
-        ) : (
-          <div style={{ padding: '0 24px' }}>
-            <GlassCard style={{ padding: 32 }}>
-              <h3 style={{ margin: '0 0 20px', display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Map size={20} style={{ color: 'var(--accent)' }} /> Map phường cũ → phường mới
-              </h3>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: 24 }}>
-                Chọn phường cũ và map với phường mới tương ứng. Dùng nút gợi ý để tìm phường mới nhanh hơn.
-              </p>
-              <AddressMappingTool />
-            </GlassCard>
-          </div>
-        )}
+        ) : null}
         {activeTab === 'province-map' && (
           <div style={{ padding: '0 24px' }}>
             <GlassCard style={{ padding: 32 }}>

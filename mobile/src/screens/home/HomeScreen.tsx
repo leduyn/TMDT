@@ -9,36 +9,47 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { useBuyer } from '../../context/BuyerContext';
 import { dashboardApi } from '../../api/notification';
 import { productApi } from '../../api/product';
+import { promotionApi } from '../../api/promotion';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
-import type { ProductDTO, DashboardDTO } from '../../types';
+import type { ProductDTO, DashboardDTO, PromotionDTO } from '../../types';
 import { resolveImageUrl, formatPrice } from '../../utils';
+import { PromotionStrip } from '../../components/PromotionStrip';
 
 const { width } = Dimensions.get('window');
 
 export function HomeScreen({ navigation }: any) {
-  const { user, logout, agencyId } = useAuth();
+  const { user, logout, agencyId, isStaff, canViewPromotions } = useAuth();
   const { totalItems, addItem } = useCart();
+  const { selectedCustomer } = useBuyer();
   const [dashboard, setDashboard] = useState<DashboardDTO | null>(null);
   const [products, setProducts] = useState<ProductDTO[]>([]);
+  const [promotions, setPromotions] = useState<PromotionDTO[]>([]);
+  const [loadingPromotions, setLoadingPromotions] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [selectedCustomer?.id]);
 
   const loadData = async () => {
     try {
-      const [dash, prods] = await Promise.all([
+      const customerId = selectedCustomer?.id;
+      const [dash, prods, promos] = await Promise.all([
         dashboardApi.getDashboard().catch(() => null),
-        productApi.getAll(agencyId ?? undefined).catch(() => []),
+        productApi.getAll(agencyId ?? undefined, customerId).catch(() => []),
+        promotionApi.getForAgencyAndPlatform(agencyId ?? undefined)
+          .then((data) => { setPromotions(data); setLoadingPromotions(false); })
+          .catch(() => { setPromotions([]); setLoadingPromotions(false); }),
       ]);
       if (dash) setDashboard(dash);
       if (prods) setProducts(prods);
     } catch (err) {
       console.log('Error loading home data:', err);
+      setLoadingPromotions(false);
     }
   };
 
@@ -76,7 +87,23 @@ export function HomeScreen({ navigation }: any) {
           <TouchableOpacity style={styles.iconBtn}>
             <Ionicons name="menu-outline" size={26} color={Colors.white} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>B2B Connect</Text>
+          <View style={styles.headerTextBlock}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {user?.displayName || user?.organizationName || user?.username || 'B2B Connect'}
+            </Text>
+            {selectedCustomer && (
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Welcome')}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.headerBuyer} numberOfLines={1}>
+                  <Ionicons name="person-outline" size={12} color="rgba(255,255,255,0.85)" /> Người mua:{' '}
+                  {selectedCustomer.organizationName || `KH-${selectedCustomer.id}`}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
         <View style={styles.headerRight}>
           <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.navigate('Notifications')}>
@@ -121,6 +148,7 @@ export function HomeScreen({ navigation }: any) {
         </View>
 
         {/* Hero Banner Section */}
+        {(!isStaff || canViewPromotions) && (
         <View style={styles.heroSection}>
           <LinearGradient
             colors={[Colors.gradientStart, Colors.gradientEnd]}
@@ -141,6 +169,16 @@ export function HomeScreen({ navigation }: any) {
             </TouchableOpacity>
           </LinearGradient>
         </View>
+        )}
+
+        {/* CTKM (Promotions) Section */}
+        {(!isStaff || canViewPromotions) && (
+          <PromotionStrip
+            promotions={promotions}
+            loading={loadingPromotions}
+            onViewAll={() => navigation.navigate('Promotions')}
+          />
+        )}
 
         {/* Bento Grid Section */}
         <View style={styles.bentoSection}>
@@ -373,11 +411,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
+    flex: 1,
+  },
+  headerTextBlock: {
+    flex: 1,
+    marginLeft: Spacing.xs,
   },
   headerTitle: {
     fontSize: FontSize.lg,
     fontWeight: FontWeight.bold,
     color: Colors.white,
+  },
+  headerBuyer: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.semibold,
+    color: 'rgba(255,255,255,0.85)',
+    marginTop: 2,
   },
   headerRight: {
     flexDirection: 'row',

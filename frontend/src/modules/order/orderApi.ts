@@ -32,6 +32,7 @@ export interface OrderDTO {
   orderSource?: string;
   createdByName?: string;
   updatedDate?: string;
+  desiredDeliveryDate?: string;
 }
 
 export interface OrderRequest {
@@ -47,12 +48,28 @@ export interface OrderRequest {
   };
   shippingAddress?: string;
   items: { productId: number; quantity: number }[];
-  orderType?: 'DROPSHIP' | 'MARKETPLACE';
+  orderType?: 'DROPSHIP' | 'MARKETPLACE' | 'HEN_GIAO';
   promotionCode?: string;
   pointsToRedeem?: number;
   deliveryFee?: number;
   paymentMethod?: string;
   orderSource?: string;
+}
+
+export interface OrderStatusHistoryDTO {
+  id: number;
+  orderId: number;
+  fromStatus?: string;
+  toStatus: string;
+  changedByName?: string;
+  note?: string;
+  changedAt: string;
+}
+
+export interface OrderTimeoutConfig {
+  newOrderApprovalMinutes: number;
+  pendingOrderApprovalMinutes: number;
+  reorderCancelMinutes: number;
 }
 
 export const orderApi = {
@@ -61,6 +78,7 @@ export const orderApi = {
   getByCustomerId: (customerId: number) => fetchJSON<OrderDTO[]>(`/api/orders/customer/${customerId}`),
   getByAgencyId: (agencyId: number) => fetchJSON<OrderDTO[]>(`/api/orders/agency/${agencyId}`),
   getById: (id: number) => fetchJSON<OrderDTO>(`/api/orders/${id}`),
+  getHistory: (id: number) => fetchJSON<OrderStatusHistoryDTO[]>(`/api/orders/${id}/history`),
   create: (data: OrderRequest) => fetchJSON<{ message: string }>('/api/orders', {
     method: 'POST',
     body: JSON.stringify(data)
@@ -79,5 +97,10 @@ export const orderApi = {
   }),
   confirmPayment: (id: number) => fetchJSON<{ message: string }>(`/api/orders/${id}/confirm-payment`, {
     method: 'POST'
+  }),
+  getOrderTimeoutConfig: () => fetchJSON<OrderTimeoutConfig>('/api/config/order-timeouts'),
+  saveOrderTimeoutConfig: (data: OrderTimeoutConfig) => fetchJSON<void>('/api/config/order-timeouts', {
+    method: 'PUT',
+    body: JSON.stringify(data)
   }),
 };

@@ -1,13 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { addressApi, OsmProvinceStatusDTO, OsmAddressDTO, PaginatedAddressesDTO, LegacyRegionDTO } from '@/lib/api';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { addressApi, OsmProvinceStatusDTO, OsmDistrictStatusDTO, OsmAddressDTO, PaginatedAddressesDTO, OsmSyncProgressDTO, LegacyRegionDTO } from '@/lib/api';
 import GlassCard from '@/components/ui/GlassCard';
-import Pagination from '@/components/ui/Pagination';
 import Badge from '@/components/ui/Badge';
 import Modal from '@/components/ui/Modal';
 import DataTable, { Column } from '@/components/ui/DataTable';
-import { Search, CheckSquare, Square, Play, Loader2, MapPin, ExternalLink, RefreshCw, AlertCircle } from 'lucide-react';
+import { Search, CheckSquare, Square, Play, Loader2, MapPin, ExternalLink, RefreshCw, AlertCircle, ChevronRight, ChevronDown } from 'lucide-react';
 
 const STATUS_BADGE: Record<string, { label: string; type: 'success' | 'error' | 'warning' | 'info' | 'primary' }> = {
   NOT_SYNCED: { label: 'Chưa đồng bộ', type: 'info' },
@@ -17,14 +16,29 @@ const STATUS_BADGE: Record<string, { label: string; type: 'success' | 'error' | 
   FAILED: { label: 'Thất bại', type: 'error' },
 };
 
+const STATUS_COLOR: Record<string, string> = {
+  NOT_SYNCED: 'var(--text-muted)',
+  PENDING: '#6366f1',
+  RUNNING: '#f59e0b',
+  SUCCESS: '#10b981',
+  FAILED: '#ef4444',
+};
+
+type SelectionKey = `p-${number}` | `d-${number}-${number}`;
+
 export default function OsmSyncTool() {
   const [provinces, setProvinces] = useState<LegacyRegionDTO[]>([]);
   const [statuses, setStatuses] = useState<OsmProvinceStatusDTO[]>([]);
-  const [selectedCodes, setSelectedCodes] = useState<Set<number>>(new Set());
+  const [progress, setProgress] = useState<OsmSyncProgressDTO | null>(null);
+  const [selectedItems, setSelectedItems] = useState<Set<SelectionKey>>(new Set());
+  const [expandedProvinces, setExpandedProvinces] = useState<Set<number>>(new Set());
+  const [districtData, setDistrictData] = useState<Record<number, OsmDistrictStatusDTO[]>>({});
+  const [loadingDistricts, setLoadingDistricts] = useState<Set<number>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingProvinces, setLoadingProvinces] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Address modal state
   const [modalProvince, setModalProvince] = useState<OsmProvinceStatusDTO | null>(null);
@@ -49,10 +63,12 @@ export default function OsmSyncTool() {
     } catch { /* ignore */ }
   }, []);
 
-  useEffect(() => {
-    loadProvinces();
-    loadStatuses();
-  }, [loadProvinces, loadStatuses]);
+  const loadProgress = useCallback(async () => {
+    try {
+      const data = await addressApi.getOsmSyncProgress();
+      setProgress(data);
+    } catch { /* ignore */ }
+  }, []);
 
   const hasRunning = useMemo(
     () => statuses.some(s => s.status === 'RUNNING' || s.status === 'PENDING'),
@@ -60,11 +76,28 @@ export default function OsmSyncTool() {
   );
 
   useEffect(() => {
+    loadProvinces();
+    loadStatuses();
+  }, [loadProvinces, loadStatuses]);
+
+  // Poll status + progress every 3s when running
+  useEffect(() => {
+    if (pollingRef.current) clearInterval(pollingRef.current);
     if (hasRunning) {
-      const interval = setInterval(() => loadStatuses(), 5000);
-      return () => clearInterval(interval);
+      pollingRef.current = setInterval(() => {
+        loadStatuses();
+        loadProgress();
+      }, 3000);
     }
-  }, [hasRunning, loadStatuses]);
+    return () => {
+      if (pollingRef.current) clearInterval(pollingRef.current);
+    };
+  }, [hasRunning, loadStatuses, loadProgress]);
+
+  const statusMap = useMemo(
+    () => new Map(statuses.map(s => [s.provinceCode, s])),
+    [statuses]
+  );
 
   const filteredProvinces = useMemo(
     () => provinces.filter(p =>
@@ -73,47 +106,153 @@ export default function OsmSyncTool() {
     [provinces, searchQuery]
   );
 
-  const statusMap = useMemo(
-    () => new Map(statuses.map(s => [s.provinceCode, s])),
-    [statuses]
-  );
+  // Derive province-level selection state
+  const provinceSelectionState = useMemo(() => {
+    const map = new Map<number, 'all' | 'some' | 'none'>();
+    for (const p of provinces) {
+      const pKey: SelectionKey = `p-${p.code}`;
+      const allDistricts = districtData[p.code] || [];
+      const districtKeys: SelectionKey[] = allDistricts.map(d => `d-${p.code}-${d.districtCode}` as SelectionKey);
+      const selectedDistrictKeys = districtKeys.filter(k => selectedItems.has(k));
+      if (selectedItems.has(pKey)) {
+        map.set(p.code, 'all');
+      } else if (allDistricts.length > 0 && selectedDistrictKeys.length === allDistricts.length) {
+        map.set(p.code, 'all');
+      } else if (allDistricts.length > 0 && selectedDistrictKeys.length > 0) {
+        map.set(p.code, 'some');
+      } else {
+        map.set(p.code, 'none');
+      }
+    }
+    return map;
+  }, [provinces, selectedItems, districtData]);
 
-  const toggleSelect = (code: number) => {
-    setSelectedCodes(prev => {
+  const totalSelectedCount = useMemo(() => {
+    let count = 0;
+    for (const key of selectedItems) {
+      if (key.startsWith('p-')) count++;
+      if (key.startsWith('d-')) count++;
+    }
+    return count;
+  }, [selectedItems]);
+
+  // Toggle province expansion (load districts if needed)
+  const toggleExpand = useCallback(async (provinceCode: number) => {
+    setExpandedProvinces(prev => {
       const next = new Set(prev);
-      if (next.has(code)) next.delete(code);
-      else next.add(code);
+      if (next.has(provinceCode)) next.delete(provinceCode);
+      else next.add(provinceCode);
       return next;
     });
-  };
+    // Load districts if not already loaded
+    if (!districtData[provinceCode] && !loadingDistricts.has(provinceCode)) {
+      setLoadingDistricts(prev => new Set(prev).add(provinceCode));
+      try {
+        const data = await addressApi.getOsmDistricts(provinceCode);
+        setDistrictData(prev => ({ ...prev, [provinceCode]: data }));
+      } catch { /* ignore */ }
+      setLoadingDistricts(prev => {
+        const next = new Set(prev);
+        next.delete(provinceCode);
+        return next;
+      });
+    }
+  }, [districtData, loadingDistricts]);
+
+  // Check if a province's districts have been loaded
+  const getProvinceDistricts = useCallback((provinceCode: number): OsmDistrictStatusDTO[] => {
+    if (districtData[provinceCode]) return districtData[provinceCode];
+    // Fallback: use districts from province status WITHOUT caching,
+    // so toggleExpand still triggers the full district load.
+    const st = statusMap.get(provinceCode);
+    if (st?.districts && st.districts.length > 0) {
+      return st.districts;
+    }
+    return [];
+  }, [districtData, statusMap]);
+
+  // Toggle province selection
+  const toggleProvince = useCallback((provinceCode: number) => {
+    setSelectedItems(prev => {
+      const next = new Set(prev);
+      const pKey: SelectionKey = `p-${provinceCode}`;
+      if (next.has(pKey)) {
+        next.delete(pKey);
+        // Also remove all district selections for this province
+        for (const key of next) {
+          if (key.startsWith(`d-${provinceCode}-`)) next.delete(key);
+        }
+      } else {
+        next.add(pKey);
+        // Remove any individual district selections
+        for (const key of next) {
+          if (key.startsWith(`d-${provinceCode}-`)) next.delete(key);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  // Toggle district selection
+  const toggleDistrict = useCallback((provinceCode: number, districtCode: number) => {
+    setSelectedItems(prev => {
+      const next = new Set(prev);
+      const dKey: SelectionKey = `d-${provinceCode}-${districtCode}`;
+      const pKey: SelectionKey = `p-${provinceCode}`;
+      if (next.has(dKey)) {
+        next.delete(dKey);
+      } else {
+        // If province was selected, deselect it first
+        next.delete(pKey);
+        next.add(dKey);
+      }
+      return next;
+    });
+  }, []);
 
   const selectAll = () => {
-    setSelectedCodes(new Set(filteredProvinces.map(p => p.code)));
+    const next = new Set<SelectionKey>();
+    for (const p of filteredProvinces) {
+      next.add(`p-${p.code}` as SelectionKey);
+    }
+    setSelectedItems(next);
   };
 
   const deselectAll = () => {
-    setSelectedCodes(new Set());
+    setSelectedItems(new Set());
   };
 
   const handleSync = async () => {
-    if (selectedCodes.size === 0) return;
+    if (totalSelectedCount === 0) return;
     setSyncing(true);
     setSyncMsg(null);
     try {
-      const codes = Array.from(selectedCodes);
-      await addressApi.startOsmSync({ provinceCodes: codes });
-      setSyncMsg({ type: 'success', text: `Đã bắt đầu đồng bộ ${codes.length} tỉnh/thành phố.` });
-      setTimeout(() => loadStatuses(), 1000);
+      const provinceCodes: number[] = [];
+      const districts: { provinceCode: number; districtCode: number }[] = [];
+      for (const key of selectedItems) {
+        if (key.startsWith('p-')) {
+          provinceCodes.push(Number(key.slice(2)));
+        } else if (key.startsWith('d-')) {
+          const parts = key.slice(2).split('-');
+          districts.push({ provinceCode: Number(parts[0]), districtCode: Number(parts[1]) });
+        }
+      }
+      const body: any = {};
+      if (provinceCodes.length > 0) body.provinceCodes = provinceCodes;
+      if (districts.length > 0) body.districts = districts;
+      await addressApi.startOsmSync(body);
+      setSyncMsg({ type: 'success', text: `Đã bắt đầu đồng bộ ${totalSelectedCount} mục.` });
+      setTimeout(() => { loadStatuses(); loadProgress(); }, 1000);
     } catch (err: any) {
       setSyncMsg({ type: 'error', text: err.message || 'Lỗi khi bắt đầu đồng bộ.' });
     }
     setSyncing(false);
   };
 
-  const openAddressModal = async (status: OsmProvinceStatusDTO) => {
-    setModalProvince(status);
+  const openAddressModal = async (st: OsmProvinceStatusDTO) => {
+    setModalProvince(st);
     setAddressPage(0);
-    await loadAddresses(status.provinceCode, 0);
+    await loadAddresses(st.provinceCode, 0);
   };
 
   const loadAddresses = async (provinceCode: number, page: number) => {
@@ -147,8 +286,54 @@ export default function OsmSyncTool() {
     },
   ];
 
+  const progressPercent = progress && progress.totalTasks > 0
+    ? Math.round((progress.completedTasks / progress.totalTasks) * 100)
+    : 0;
+
+  const selectionCounts = useMemo(() => {
+    let provinces = 0, districts = 0;
+    for (const k of selectedItems) {
+      if (k.startsWith('p-')) provinces++;
+      else if (k.startsWith('d-')) districts++;
+    }
+    return { provinces, districts };
+  }, [selectedItems]);
+
+  const shouldDisableSync = syncing || totalSelectedCount === 0 || hasRunning;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+
+      {/* Progress Panel */}
+      {progress && progress.status === 'RUNNING' && hasRunning && (
+        <GlassCard style={{ padding: 24, borderLeft: '3px solid var(--accent)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+            <Loader2 size={20} className="spinner" style={{ color: 'var(--accent)' }} />
+            <h3 style={{ margin: 0, fontSize: '1rem' }}>
+              Tiến trình: {progress.completedTasks}/{progress.totalTasks} tác vụ
+            </h3>
+          </div>
+          {/* Progress bar */}
+          <div style={{
+            height: 8, borderRadius: 4, background: 'rgba(255,255,255,0.1)',
+            marginBottom: 12, overflow: 'hidden',
+          }}>
+            <div style={{
+              height: '100%', borderRadius: 4,
+              background: 'linear-gradient(90deg, var(--accent), #10b981)',
+              width: `${progressPercent}%`,
+              transition: 'width 0.5s ease',
+            }} />
+          </div>
+          <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', gap: 24 }}>
+            {progress.runningTaskName && (
+              <span>Đang xử lý: <strong>{progress.runningTaskName}</strong></span>
+            )}
+            <span>Đã đồng bộ: <strong>{progress.totalSyncedCount.toLocaleString()}</strong> địa chỉ</span>
+          </div>
+        </GlassCard>
+      )}
+
       {/* Search + Actions */}
       <GlassCard style={{ padding: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
@@ -180,11 +365,17 @@ export default function OsmSyncTool() {
           <button
             onClick={handleSync}
             className="btn-primary"
-            disabled={syncing || selectedCodes.size === 0 || hasRunning}
+            disabled={shouldDisableSync}
             style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 24px' }}
           >
             {syncing ? <Loader2 size={16} className="spinner" /> : <Play size={16} />}
-            Đồng bộ ({selectedCodes.size})
+            {selectionCounts.provinces > 0 && selectionCounts.districts > 0
+              ? `Đồng bộ (${selectionCounts.provinces} tỉnh · ${selectionCounts.districts} quận)`
+              : selectionCounts.provinces > 0
+              ? `Đồng bộ (${selectionCounts.provinces} tỉnh)`
+              : selectionCounts.districts > 0
+              ? `Đồng bộ (${selectionCounts.districts} quận)`
+              : 'Đồng bộ'}
           </button>
         </div>
 
@@ -200,7 +391,7 @@ export default function OsmSyncTool() {
           </div>
         )}
 
-        {/* Province Grid */}
+        {/* Province Tree */}
         {loadingProvinces ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
             <Loader2 size={24} className="spinner" />
@@ -208,47 +399,142 @@ export default function OsmSyncTool() {
         ) : filteredProvinces.length === 0 ? (
           <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 20 }}>Không tìm thấy tỉnh nào.</p>
         ) : (
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-            gap: 6, maxHeight: 280, overflowY: 'auto', paddingRight: 4,
-          }}>
+          <div style={{ display: 'flex', flexDirection: 'column', maxHeight: 400, overflowY: 'auto', paddingRight: 4 }}>
             {filteredProvinces.map(p => {
-              const checked = selectedCodes.has(p.code);
               const st = statusMap.get(p.code);
+              const selState = provinceSelectionState.get(p.code) || 'none';
+              const checked = selState === 'all';
+              const indeterminate = selState === 'some';
+              const isExpanded = expandedProvinces.has(p.code);
+              const districts = getProvinceDistricts(p.code);
+              const isLoadingDist = loadingDistricts.has(p.code);
+
               const rowStatus = st?.status || 'NOT_SYNCED';
+              const totalAddr = st?.totalElements ?? st?.syncedCount;
+              const displayCount = totalAddr != null ? totalAddr.toLocaleString() : null;
+
               return (
-                <label
-                  key={p.code}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 10,
-                    padding: '8px 12px', borderRadius: 8, cursor: 'pointer',
+                <div key={p.code}>
+                  {/* Province Row */}
+                  <div style={{
+                    display: 'flex', alignItems: 'center', gap: 8,
+                    padding: '8px 12px', borderRadius: 8,
                     background: checked ? 'rgba(99,102,241,0.08)' : 'transparent',
-                    border: '1px solid', borderColor: checked ? 'var(--accent)' : 'var(--border-light)',
-                    transition: 'all 0.15s',
+                    border: '1px solid', borderColor: checked ? 'var(--accent)' : 'transparent',
+                    marginBottom: 2, transition: 'all 0.15s',
                     fontSize: '0.85rem',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleSelect(p.code)}
-                    style={{ accentColor: 'var(--accent)' }}
-                  />
-                  <span style={{ fontWeight: 500, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {p.name}
-                  </span>
-                  {rowStatus !== 'NOT_SYNCED' && (
+                  }}>
+                    {/* Expand */}
+                    <button
+                      onClick={() => toggleExpand(p.code)}
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 2, display: 'flex' }}
+                    >
+                      {isLoadingDist ? <Loader2 size={14} className="spinner" /> :
+                       isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    </button>
+                    {/* Checkbox */}
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      ref={el => { if (el) el.indeterminate = indeterminate; }}
+                      onChange={() => toggleProvince(p.code)}
+                      style={{ accentColor: 'var(--accent)', flexShrink: 0 }}
+                    />
+                    {/* Name */}
+                    <span style={{ fontWeight: 500, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {p.name}
+                    </span>
+                    {/* Status dot */}
                     <span style={{
                       width: 8, height: 8, borderRadius: '50%', flexShrink: 0,
-                      background: rowStatus === 'SUCCESS' ? '#10b981'
-                        : rowStatus === 'FAILED' ? '#ef4444'
-                        : rowStatus === 'RUNNING' ? '#f59e0b'
-                        : rowStatus === 'PENDING' ? '#6366f1'
-                        : 'var(--text-muted)',
+                      background: STATUS_COLOR[rowStatus] || 'var(--text-muted)',
                     }} />
+                    {/* Count */}
+                    {displayCount && (
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                        {displayCount}
+                      </span>
+                    )}
+                    {/* Badge */}
+                    <Badge
+                      label={STATUS_BADGE[rowStatus]?.label || rowStatus}
+                      type={STATUS_BADGE[rowStatus]?.type || 'info'}
+                    />
+                    {/* Error message for failed province */}
+                    {rowStatus === 'FAILED' && st?.errorMessage && (
+                      <span style={{ color: '#ef4444', fontSize: '0.75rem', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={st.errorMessage}>
+                        {st.errorMessage}
+                      </span>
+                    )}
+                    {/* View button */}
+                    {st?.status === 'SUCCESS' && (
+                      <button
+                        className="btn-secondary"
+                        style={{ padding: '2px 8px', fontSize: '0.75rem' }}
+                        onClick={(e) => { e.stopPropagation(); openAddressModal(st); }}
+                      >
+                        <ExternalLink size={12} />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* District List (expanded) */}
+                  {isExpanded && (
+                    <div style={{ marginLeft: 28, marginBottom: 4, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                      {districts.length === 0 && !isLoadingDist && (
+                        <div style={{ padding: '6px 12px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                          {statusMap.get(p.code)?.status === 'SUCCESS'
+                            ? 'Đã đồng bộ toàn tỉnh (không tách theo quận)'
+                            : 'Không có dữ liệu quận. Thả tỉnh để sync toàn bộ.'}
+                        </div>
+                      )}
+                      {districts.map(d => {
+                        const dKey: SelectionKey = `d-${p.code}-${d.districtCode}`;
+                        const dChecked = selectedItems.has(dKey);
+                        const dCount = d.syncedCount ?? d.totalElements;
+                        return (
+                          <div
+                            key={`${p.code}-${d.districtCode}`}
+                            style={{
+                              display: 'flex', alignItems: 'center', gap: 8,
+                              padding: '5px 12px', borderRadius: 6,
+                              background: dChecked ? 'rgba(99,102,241,0.06)' : 'transparent',
+                              fontSize: '0.82rem',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={dChecked}
+                              onChange={() => toggleDistrict(p.code, d.districtCode)}
+                              style={{ accentColor: 'var(--accent)', flexShrink: 0 }}
+                            />
+                            <span style={{ flex: 1 }}>{d.districtName}</span>
+                            <span style={{
+                              width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
+                              background: STATUS_COLOR[d.status] || 'var(--text-muted)',
+                            }} />
+                            {dCount != null && (
+                              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                                {dCount.toLocaleString()}
+                              </span>
+                            )}
+                            {d.status === 'FAILED' && d.errorMessage && (
+                              <span style={{ color: '#ef4444', fontSize: '0.72rem', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.errorMessage}>
+                                {d.errorMessage}
+                              </span>
+                            )}
+                            {d.status !== 'NOT_SYNCED' && (
+                              <Badge
+                                label={STATUS_BADGE[d.status]?.label || d.status}
+                                type={STATUS_BADGE[d.status]?.type || 'info'}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
-                </label>
+                </div>
               );
             })}
           </div>
@@ -301,7 +587,9 @@ export default function OsmSyncTool() {
                       </span>
                     )}
                   </td>
-                  <td style={{ padding: '12px', fontWeight: 600 }}>{s.totalElements ?? '---'}</td>
+                  <td style={{ padding: '12px', fontWeight: 600 }}>
+                    {s.syncedCount != null ? s.syncedCount.toLocaleString() : s.totalElements != null ? s.totalElements.toLocaleString() : '---'}
+                  </td>
                   <td style={{ padding: '12px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>{formatDate(s.startedAt)}</td>
                   <td style={{ padding: '12px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>{formatDate(s.completedAt)}</td>
                   <td style={{ padding: '12px' }}>
@@ -334,7 +622,7 @@ export default function OsmSyncTool() {
         isOpen={!!modalProvince}
         onClose={() => { setModalProvince(null); setAddressData(null); }}
         title={`Địa chỉ OSM - ${modalProvince?.provinceName || ''}`}
-        maxWidth="80vw"
+        maxWidth={960}
       >
         {loadingAddresses ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}>

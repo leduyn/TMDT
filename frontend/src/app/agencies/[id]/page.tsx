@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { agencyApi, AgencyDTO, AgencyApproveRequest, customerApi, CustomerDTO, orderApi, OrderDTO, creditApi, CreditDetail, priceListApi, PriceListDTO, priceUpdateVoucherApi, PriceUpdateVoucherDTO, customerPriceApi, AgencyProductPriceDTO, AgencyProductPriceHistoryDTO, PricePageResponse, categoryApi, CategoryDTO, productTypeApi, ProductTypeDTO, surveyApi } from '@/lib/api';
+import { agencyApi, AgencyDTO, AgencyApproveRequest, customerApi, CustomerDTO, orderApi, OrderDTO, creditApi, CreditDetail, priceListApi, PriceListDTO, priceUpdateVoucherApi, PriceUpdateVoucherDTO, customerPriceApi, AgencyProductPriceDTO, AgencyProductPriceHistoryDTO, PricePageResponse, categoryApi, CategoryDTO, productTypeApi, ProductTypeDTO, surveyApi, agencyStaffApi, AgencyStaffDTO, CreateAgencyStaffRequest, UpdateAgencyStaffRequest } from '@/lib/api';
 import Link from 'next/link';
 
 // UI Components
@@ -18,7 +18,7 @@ import {
   ShieldCheck, CreditCard, PieChart, Users, ArrowLeft,
   Calendar, Map as MapIcon, Percent, ShoppingCart,
   Tag, Search, DollarSign, Image as ImageIcon, History, X, Edit, RefreshCw, Upload, Download,
-  Layers, HelpCircle
+  Layers, HelpCircle, UserPlus, Trash2
 } from 'lucide-react';
 
 export default function AgencyDetailPage() {
@@ -42,7 +42,7 @@ export default function AgencyDetailPage() {
   const [isLoadingPrices, setIsLoadingPrices] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingOrders, setIsLoadingOrders] = useState(true);
-  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'prices' | 'registration'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'prices' | 'registration' | 'staff'>('info');
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
   
   // States for Price Update History Modal
@@ -55,6 +55,22 @@ export default function AgencyDetailPage() {
   const [registrationCategories, setRegistrationCategories] = useState<CategoryDTO[]>([]);
   const [surveyAnswers, setSurveyAnswers] = useState<any[]>([]);
   const [isLoadingRegistration, setIsLoadingRegistration] = useState(false);
+
+  // Staff tab
+  const [staffList, setStaffList] = useState<AgencyStaffDTO[]>([]);
+  const [isLoadingStaff, setIsLoadingStaff] = useState(false);
+  const [showStaffModal, setShowStaffModal] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<AgencyStaffDTO | null>(null);
+  const [savingStaff, setSavingStaff] = useState(false);
+  const [staffForm, setStaffForm] = useState({
+    fullName: '',
+    phone: '',
+    password: '',
+    canCreateOrder: true,
+    canViewPrices: true,
+    canViewPromotions: true,
+    active: true,
+  });
 
   // Approve Modal
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -218,6 +234,7 @@ export default function AgencyDetailPage() {
       fetchOrders();
       fetchPriceAndProducts();
       fetchRegistrationData();
+      fetchStaff();
       categoryApi.getAll().then(setCategories).catch(() => {});
       productTypeApi.getAll().then(setProductTypes).catch(() => {});
     }
@@ -272,6 +289,88 @@ export default function AgencyDetailPage() {
       console.error('Error fetching registration data:', err);
     } finally {
       setIsLoadingRegistration(false);
+    }
+  };
+
+  const fetchStaff = async () => {
+    if (!token || !id) return;
+    setIsLoadingStaff(true);
+    try {
+      const agencyId = parseInt(id as string);
+      const data = await agencyStaffApi.getByAgency(agencyId);
+      setStaffList(data || []);
+    } catch (err) {
+      console.error('Error fetching staff:', err);
+      setStaffList([]);
+    } finally {
+      setIsLoadingStaff(false);
+    }
+  };
+
+  const openAddStaff = () => {
+    setEditingStaff(null);
+    setStaffForm({ fullName: '', phone: '', password: '', canCreateOrder: true, canViewPrices: true, canViewPromotions: true, active: true });
+    setShowStaffModal(true);
+  };
+
+  const openEditStaff = (staff: AgencyStaffDTO) => {
+    setEditingStaff(staff);
+    setStaffForm({ fullName: staff.fullName, phone: staff.phone, password: '', canCreateOrder: staff.canCreateOrder, canViewPrices: staff.canViewPrices, canViewPromotions: staff.canViewPromotions, active: staff.active });
+    setShowStaffModal(true);
+  };
+
+  const handleSaveStaff = async () => {
+    if (!id) return;
+    if (!staffForm.fullName.trim() || !staffForm.phone.trim()) {
+      alert('Vui lòng nhập đầy đủ Họ tên và Số điện thoại');
+      return;
+    }
+    if (!editingStaff && staffForm.password.length < 6) {
+      alert('Mật khẩu phải có ít nhất 6 ký tự');
+      return;
+    }
+    setSavingStaff(true);
+    try {
+      const agencyId = parseInt(id as string);
+      if (editingStaff) {
+        const body: UpdateAgencyStaffRequest = {
+          fullName: staffForm.fullName.trim(),
+          phone: staffForm.phone.trim(),
+          password: staffForm.password || undefined,
+          active: staffForm.active,
+          canCreateOrder: staffForm.canCreateOrder,
+          canViewPrices: staffForm.canViewPrices,
+          canViewPromotions: staffForm.canViewPromotions,
+        };
+        await agencyStaffApi.update(editingStaff.id, body);
+      } else {
+        const body: CreateAgencyStaffRequest = {
+          agencyId,
+          fullName: staffForm.fullName.trim(),
+          phone: staffForm.phone.trim(),
+          password: staffForm.password,
+          canCreateOrder: staffForm.canCreateOrder,
+          canViewPrices: staffForm.canViewPrices,
+          canViewPromotions: staffForm.canViewPromotions,
+        };
+        await agencyStaffApi.create(body);
+      }
+      setShowStaffModal(false);
+      fetchStaff();
+    } catch (err: any) {
+      alert('Lỗi lưu tài khoản: ' + (err.message || ''));
+    } finally {
+      setSavingStaff(false);
+    }
+  };
+
+  const handleDeleteStaff = async (staff: AgencyStaffDTO) => {
+    if (!window.confirm(`Xóa tài khoản của ${staff.fullName}?`)) return;
+    try {
+      await agencyStaffApi.remove(staff.id);
+      fetchStaff();
+    } catch (err: any) {
+      alert('Lỗi xóa tài khoản: ' + (err.message || ''));
     }
   };
 
@@ -472,6 +571,24 @@ export default function AgencyDetailPage() {
             }}
           >
             Đăng ký
+          </button>
+          <button 
+            onClick={() => setActiveTab('staff')}
+            style={{ 
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'staff' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'staff' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, transition: 'all 0.3s ease',
+              display: 'flex', alignItems: 'center', gap: 8
+            }}
+          >
+            Tài khoản
+            <span style={{ 
+              fontSize: '0.75rem', padding: '2px 8px', borderRadius: 8,
+              background: activeTab === 'staff' ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.05)'
+            }}>
+              {staffList.length}
+            </span>
           </button>
         </div>
 
@@ -983,6 +1100,83 @@ export default function AgencyDetailPage() {
               )}
             </GlassCard>
           </div>
+        ) : activeTab === 'staff' ? (
+          <div style={{ padding: '0 24px', display: 'flex', flexDirection: 'column', gap: 24 }}>
+            <GlassCard style={{ padding: 32 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--accent-light)' }}>
+                  <Users size={20} /> Tài khoản nhân viên
+                </h3>
+                <button
+                  onClick={openAddStaff}
+                  className="btn-primary"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 18px', borderRadius: 12, cursor: 'pointer' }}
+                >
+                  <UserPlus size={16} /> Thêm tài khoản
+                </button>
+              </div>
+
+              {isLoadingStaff ? (
+                <div style={{ textAlign: 'center', padding: '40px 0' }}>
+                  <div className="spinner" style={{ margin: '0 auto', width: 30, height: 30 }} />
+                </div>
+              ) : staffList.length > 0 ? (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
+                    <thead>
+                      <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Họ tên</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Số điện thoại</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Quyền</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Trạng thái</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Ngày tạo</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {staffList.map((staff) => (
+                        <tr key={staff.id} style={{ borderBottom: '1px solid var(--border-light)', transition: 'background 0.2s' }}>
+                          <td style={{ padding: '16px 8px', fontWeight: 600 }}>{staff.fullName}</td>
+                          <td style={{ padding: '16px 8px' }}>{staff.phone}</td>
+                          <td style={{ padding: '16px 8px' }}>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {staff.canCreateOrder && <Badge label="Tạo đơn" type="primary" />}
+                              {staff.canViewPrices && <Badge label="Xem giá" type="success" />}
+                              {staff.canViewPromotions && <Badge label="CTKM" type="warning" />}
+                              {!staff.canCreateOrder && !staff.canViewPrices && !staff.canViewPromotions && (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Không có quyền</span>
+                              )}
+                            </div>
+                          </td>
+                          <td style={{ padding: '16px 8px' }}>
+                            <Badge label={staff.active ? 'Hoạt động' : 'Vô hiệu'} type={staff.active ? 'success' : 'error'} />
+                          </td>
+                          <td style={{ padding: '16px 8px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                            {staff.createdAt ? new Date(staff.createdAt).toLocaleDateString('vi-VN') : '---'}
+                          </td>
+                          <td style={{ padding: '16px 8px', textAlign: 'right' }}>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                              <button onClick={() => openEditStaff(staff)} className="btn-outline" style={{ padding: '8px 12px', borderRadius: 8, cursor: 'pointer' }}>
+                                <Edit size={15} />
+                              </button>
+                              <button onClick={() => handleDeleteStaff(staff)} className="btn-outline" style={{ padding: '8px 12px', borderRadius: 8, cursor: 'pointer', color: '#ef4444' }}>
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '60px 0', border: '1px dashed var(--border)', borderRadius: 12 }}>
+                  <Users size={40} style={{ marginBottom: 16, opacity: 0.2 }} />
+                  <p style={{ color: 'var(--text-muted)', margin: 0 }}>Chưa có tài khoản nhân viên nào</p>
+                </div>
+              )}
+            </GlassCard>
+          </div>
         ) : (
           <div style={{ padding: '0 24px' }}>
             <GlassCard style={{ padding: 32 }}>
@@ -1280,6 +1474,123 @@ export default function AgencyDetailPage() {
                     display: 'flex', alignItems: 'center', gap: 8
                   }}>
                   {isApproving ? 'Đang xử lý...' : 'Xác nhận duyệt'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Tạo/Cập nhật tài khoản nhân viên */}
+        {showStaffModal && (
+          <div style={{
+            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+            background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(8px)',
+            display: 'flex', justifyContent: 'center', alignItems: 'center',
+            zIndex: 1000, padding: 20
+          }}>
+            <div className="glass-card fade-in-up" style={{
+              width: '100%', maxWidth: '480px', maxHeight: '90vh',
+              overflowY: 'auto', padding: 32, borderRadius: 24,
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              position: 'relative',
+              background: 'rgba(25, 25, 35, 0.95)',
+              boxShadow: '0 20px 40px rgba(0,0,0,0.5)'
+            }}>
+              <button 
+                onClick={() => setShowStaffModal(false)}
+                style={{
+                  position: 'absolute', top: 20, right: 20,
+                  background: 'transparent', border: 'none', cursor: 'pointer',
+                  color: 'var(--text-muted)', transition: 'color 0.2s'
+                }}
+              >
+                <X size={24} />
+              </button>
+
+              <h2 style={{ margin: '0 0 16px 0', fontSize: '1.4rem', fontWeight: 700, color: '#818cf8', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Users size={24} /> {editingStaff ? 'Cập nhật tài khoản' : 'Tạo tài khoản nhân viên'}
+              </h2>
+              <p style={{ color: 'var(--text-muted)', marginBottom: 24, fontSize: '0.9rem' }}>
+                {agency?.name || 'Đại lý'} — tài khoản đăng nhập riêng cho nhân viên
+              </p>
+
+              <div style={{ marginBottom: 20 }}>
+                <label style={{ display: 'block', marginBottom: 8, fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.85rem' }}>Họ tên</label>
+                <input
+                  type="text"
+                  value={staffForm.fullName}
+                  onChange={(e) => setStaffForm({ ...staffForm, fullName: e.target.value })}
+                  className="input-field"
+                  placeholder="Nhập họ tên"
+                />
+              </div>
+              <div style={{ marginBottom: 20 }}>
+                <label style={{ display: 'block', marginBottom: 8, fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.85rem' }}>Số điện thoại</label>
+                <input
+                  type="text"
+                  value={staffForm.phone}
+                  onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })}
+                  className="input-field"
+                  placeholder="SĐT dùng để đăng nhập"
+                />
+              </div>
+              <div style={{ marginBottom: 20 }}>
+                <label style={{ display: 'block', marginBottom: 8, fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                  {editingStaff ? 'Mật khẩu mới (để trống nếu không đổi)' : 'Mật khẩu'}
+                </label>
+                <input
+                  type="password"
+                  value={staffForm.password}
+                  onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
+                  className="input-field"
+                  placeholder={editingStaff ? 'Để trống nếu giữ nguyên' : 'Ít nhất 6 ký tự'}
+                />
+              </div>
+
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', marginBottom: 8, fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.85rem' }}>Phân quyền</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {([
+                    ['canCreateOrder', 'Tạo đơn hàng'],
+                    ['canViewPrices', 'Xem giá sản phẩm'],
+                    ['canViewPromotions', 'Xem thông tin CTKM'],
+                  ] as const).map(([key, label]) => (
+                    <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.95rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={staffForm[key]}
+                        onChange={(e) => setStaffForm({ ...staffForm, [key]: e.target.checked })}
+                        style={{ width: 17, height: 17, accentColor: 'var(--accent)' }}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {editingStaff && (
+                <div style={{ marginBottom: 20 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.95rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={staffForm.active}
+                      onChange={(e) => setStaffForm({ ...staffForm, active: e.target.checked })}
+                      style={{ width: 17, height: 17, accentColor: 'var(--accent)' }}
+                    />
+                    Hoạt động
+                  </label>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+                <button onClick={() => setShowStaffModal(false)} className="btn-outline" style={{ padding: '10px 24px', borderRadius: 12, cursor: 'pointer' }}>Hủy</button>
+                <button onClick={handleSaveStaff} disabled={savingStaff}
+                  style={{
+                    padding: '10px 24px', borderRadius: 12, cursor: 'pointer', border: 'none',
+                    background: savingStaff ? 'rgba(99,102,241,0.5)' : 'var(--accent)', color: 'white', fontWeight: 600,
+                    display: 'flex', alignItems: 'center', gap: 8
+                  }}>
+                  {savingStaff ? 'Đang lưu...' : 'Lưu'}
                 </button>
               </div>
             </div>

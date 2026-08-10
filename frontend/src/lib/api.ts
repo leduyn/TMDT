@@ -1,5 +1,6 @@
 export * from '../modules/user/userApi';
 export * from '../modules/agency/agencyApi';
+export * from '../modules/agency/agencyStaffApi';
 export * from '../modules/agency/customerPriceApi';
 export * from '../modules/customer/customerApi';
 export * from '../modules/product/productApi';

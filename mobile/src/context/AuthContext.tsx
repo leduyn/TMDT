@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authApi, userApi } from '../api/auth';
+import { agencyStaffApi } from '../api/agencyStaff';
 import type { LoginRequest, AgencyLoginRequest, RegisterRequest, AgencyRegisterRequest, JwtResponse, UserDTO } from '../types';
 
 interface AuthContextType {
@@ -17,6 +18,10 @@ interface AuthContextType {
   agencyId: number | null;
   storedAgencyId: number | null;
   agencyType: string | null;
+  isStaff: boolean;
+  canCreateOrder: boolean;
+  canViewPrices: boolean;
+  canViewPromotions: boolean;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -26,6 +31,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [storedAgencyId, setStoredAgencyId] = useState<number | null>(null);
   const [agencyType, setAgencyType] = useState<string | null>(null);
+  const [isStaff, setIsStaff] = useState(false);
+  const [canCreateOrder, setCanCreateOrder] = useState(true);
+  const [canViewPrices, setCanViewPrices] = useState(true);
+  const [canViewPromotions, setCanViewPromotions] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -37,10 +46,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const storedToken = await AsyncStorage.getItem('token');
       const storedAgency = await AsyncStorage.getItem('agencyId');
       const storedAgencyType = await AsyncStorage.getItem('agencyType');
+      const storedStaff = await AsyncStorage.getItem('staff');
       if (storedToken) {
         setToken(storedToken);
         if (storedAgency) setStoredAgencyId(Number(storedAgency));
         if (storedAgencyType) setAgencyType(storedAgencyType);
+        if (storedStaff) {
+          setIsStaff(storedStaff === 'true');
+          setCanCreateOrder((await AsyncStorage.getItem('canCreateOrder')) !== 'false');
+          setCanViewPrices((await AsyncStorage.getItem('canViewPrices')) !== 'false');
+          setCanViewPromotions((await AsyncStorage.getItem('canViewPromotions')) !== 'false');
+        }
+        await refreshStaffPermissions();
         try {
           const fullUser = await userApi.getMe();
           await AsyncStorage.setItem('user', JSON.stringify(fullUser));
@@ -77,7 +94,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         avatarUrl: res.avatarUrl,
       } as UserDTO;
     }
+    fullUser.staff = !!res.staff;
+    fullUser.canCreateOrder = res.canCreateOrder ?? true;
+    fullUser.canViewPrices = res.canViewPrices ?? true;
+    fullUser.canViewPromotions = res.canViewPromotions ?? true;
     await AsyncStorage.setItem('user', JSON.stringify(fullUser));
+    await applyStaffFlags(res);
+    await refreshStaffPermissions();
     setToken(res.token);
     setUser(fullUser);
   }, []);
@@ -96,16 +119,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       id: res.id,
       username: res.username,
       email: res.email || '',
-      role: 'AGENCY',
+      role: res.roles?.[0] || 'ROLE_AGENCY',
       agencyId: res.agencyId,
       displayName: res.name || res.username,
       phone: res.phone || data.phone,
       avatarUrl: res.avatarUrl,
+      staff: !!res.staff,
+      canCreateOrder: res.canCreateOrder ?? true,
+      canViewPrices: res.canViewPrices ?? true,
+      canViewPromotions: res.canViewPromotions ?? true,
     };
     await AsyncStorage.setItem('user', JSON.stringify(fullUser));
+    await applyStaffFlags(res);
+    await refreshStaffPermissions();
     setToken(res.token);
     setUser(fullUser);
   }, []);
+
+  const refreshStaffPermissions = async () => {
+    try {
+      const staffFlag = await AsyncStorage.getItem('staff');
+      if (staffFlag !== 'true') return;
+      const me = await agencyStaffApi.getMe();
+      await AsyncStorage.setItem('canCreateOrder', String(me.canCreateOrder));
+      await AsyncStorage.setItem('canViewPrices', String(me.canViewPrices));
+      await AsyncStorage.setItem('canViewPromotions', String(me.canViewPromotions));
+      setCanCreateOrder(me.canCreateOrder);
+      setCanViewPrices(me.canViewPrices);
+      setCanViewPromotions(me.canViewPromotions);
+    } catch {
+      // fall back to cached flags
+    }
+  };
+
+  const applyStaffFlags = async (res: JwtResponse) => {
+    const isStaffAccount = !!res.staff;
+    await AsyncStorage.setItem('staff', String(isStaffAccount));
+    await AsyncStorage.setItem('canCreateOrder', String(res.canCreateOrder ?? true));
+    await AsyncStorage.setItem('canViewPrices', String(res.canViewPrices ?? true));
+    await AsyncStorage.setItem('canViewPromotions', String(res.canViewPromotions ?? true));
+    setIsStaff(isStaffAccount);
+    setCanCreateOrder(res.canCreateOrder ?? true);
+    setCanViewPrices(res.canViewPrices ?? true);
+    setCanViewPromotions(res.canViewPromotions ?? true);
+  };
 
   const register = useCallback(async (data: RegisterRequest) => {
     await authApi.register(data);
@@ -117,13 +174,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await AsyncStorage.multiRemove(['token', 'user', 'agencyId', 'agencyType']);
+      await AsyncStorage.multiRemove(['token', 'user', 'agencyId', 'agencyType', 'staff', 'canCreateOrder', 'canViewPrices', 'canViewPromotions']);
     } catch (e) {
       console.error('Logout failed', e);
     }
     setToken(null);
     setUser(null);
     setAgencyType(null);
+    setIsStaff(false);
+    setCanCreateOrder(true);
+    setCanViewPrices(true);
+    setCanViewPromotions(true);
   }, []);
 
   return (
@@ -142,6 +203,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         agencyId: user?.agencyId ?? null,
         storedAgencyId,
         agencyType,
+        isStaff,
+        canCreateOrder,
+        canViewPrices,
+        canViewPromotions,
       }}
     >
       {children}

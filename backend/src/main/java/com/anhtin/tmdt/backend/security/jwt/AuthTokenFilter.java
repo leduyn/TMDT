@@ -2,8 +2,11 @@ package com.anhtin.tmdt.backend.security.jwt;
 
 import com.anhtin.tmdt.backend.security.services.UserDetailsServiceImpl;
 import com.anhtin.tmdt.backend.security.services.AgencyUserDetails;
+import com.anhtin.tmdt.backend.security.services.AgencyStaffUserDetails;
 import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
+import com.anhtin.tmdt.backend.modules.agency.entity.AgencyStaff;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
+import com.anhtin.tmdt.backend.modules.agency.repository.AgencyStaffRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,6 +32,9 @@ public class AuthTokenFilter extends OncePerRequestFilter {
     @Autowired
     private AgencyRepository agencyRepository;
 
+    @Autowired
+    private AgencyStaffRepository agencyStaffRepository;
+
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull FilterChain filterChain)
             throws ServletException, IOException {
@@ -44,6 +50,16 @@ public class AuthTokenFilter extends OncePerRequestFilter {
                     if (agency != null) {
                         userDetails = AgencyUserDetails.build(agency);
                         request.setAttribute("agencyId", agency.getId());
+                    } else {
+                        userDetails = null;
+                    }
+                } else if ("AGENCY_STAFF".equals(tokenType)) {
+                    String phone = jwtUtils.getUserNameFromJwtToken(jwt);
+                    AgencyStaff staff = agencyStaffRepository.findByPhone(phone).orElse(null);
+                    if (staff != null && staff.isActive()) {
+                        userDetails = AgencyStaffUserDetails.build(staff);
+                        request.setAttribute("agencyId", staff.getAgency().getId());
+                        request.setAttribute("staffId", staff.getId());
                     } else {
                         userDetails = null;
                     }

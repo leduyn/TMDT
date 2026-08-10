@@ -2,6 +2,7 @@ package com.anhtin.tmdt.backend.security.jwt;
 
 import com.anhtin.tmdt.backend.security.services.UserDetailsImpl;
 import com.anhtin.tmdt.backend.security.services.AgencyUserDetails;
+import com.anhtin.tmdt.backend.security.services.AgencyStaffUserDetails;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -41,6 +42,22 @@ public class JwtUtils {
                 .claim("name", agencyDetails.getName())
                 .claim("code", agencyDetails.getCode())
                 .claim("status", agencyDetails.getStatus())
+                .setIssuedAt(new Date())
+                .setExpiration(new Date((new Date()).getTime() + jwtExpirationMs))
+                .signWith(key(), SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    public String generateJwtTokenFromAgencyStaff(AgencyStaffUserDetails staffDetails) {
+        return Jwts.builder()
+                .setSubject(staffDetails.getPhone())
+                .claim("type", "AGENCY_STAFF")
+                .claim("agencyId", staffDetails.getAgencyId())
+                .claim("staffId", staffDetails.getId())
+                .claim("fullName", staffDetails.getFullName())
+                .claim("canCreateOrder", staffDetails.isCanCreateOrder())
+                .claim("canViewPrices", staffDetails.isCanViewPrices())
+                .claim("canViewPromotions", staffDetails.isCanViewPromotions())
                 .setIssuedAt(new Date())
                 .setExpiration(new Date((new Date()).getTime() + jwtExpirationMs))
                 .signWith(key(), SignatureAlgorithm.HS256)

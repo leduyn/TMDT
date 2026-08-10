@@ -64,6 +64,31 @@ export interface AddressDTO {
   longitude?: number | null;
 }
 
+export interface OsmSuggestionDTO {
+  id: number;
+  osmId: string;
+  displayName: string;
+  housenumber?: string | null;
+  street?: string | null;
+  ward?: string | null;
+  district?: string | null;
+  city?: string | null;
+  provinceCode?: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface PageDTO<T> {
+  content: T[];
+  totalPages: number;
+  totalElements: number;
+  size: number;
+  number: number;
+  empty: boolean;
+  first: boolean;
+  last: boolean;
+}
+
 export interface EntityAddressMappingRequest {
   entityType: 'CUSTOMER' | 'AGENCY';
   entityId: number;
@@ -89,6 +114,39 @@ export interface EntityAddressMappingRequest {
   receiverName?: string;
   receiverPhone?: string;
   isDefault?: boolean;
+}
+
+export interface AddressEnrichRequest {
+  addressText?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  hintProvinceCode?: number | null;
+  hintDistrictCode?: number | null;
+}
+
+export interface WardCandidate {
+  code: number;
+  name: string;
+  districtName: string;
+  districtCode: number;
+  provinceName: string;
+  provinceCode: number;
+  score: number;
+}
+
+export interface AddressEnrichResult {
+  success: boolean;
+  streetAddress?: string;
+  wardName?: string;
+  wardCode?: number;
+  districtName?: string;
+  districtCode?: number;
+  provinceName?: string;
+  provinceCode?: number;
+  latitude?: number;
+  longitude?: number;
+  message?: string;
+  wardCandidates?: WardCandidate[];
 }
 
 export interface CurrentRegionDTO {
@@ -149,12 +207,12 @@ export interface UnifiedSuggestionDTO {
 }
 
 export interface LegacyMappingDTO {
-  legacyWardCode: number;
-  legacyWardName: string;
-  currentWardCode: number | null;
-  currentWardName: string | null;
+  id: number;
+  code: number;
+  name: string;
   districtName: string;
   provinceName: string;
+  provinceCode: number;
 }
 
 export interface ProvinceMappingDTO {
@@ -170,14 +228,37 @@ export interface ProvinceMappingDTO {
 
 // --- OSM Sync Types ---
 
+export interface OsmDistrictStatusDTO {
+  provinceCode: number;
+  districtCode: number;
+  districtName: string;
+  status: 'NOT_SYNCED' | 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED';
+  totalElements?: number;
+  syncedCount?: number;
+  errorMessage?: string;
+  startedAt?: string;
+  completedAt?: string;
+}
+
 export interface OsmProvinceStatusDTO {
   provinceCode: number;
   provinceName: string;
   status: 'NOT_SYNCED' | 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED';
   totalElements?: number;
+  syncedCount?: number;
   errorMessage?: string;
   startedAt?: string;
   completedAt?: string;
+  districts?: OsmDistrictStatusDTO[];
+}
+
+export interface OsmSyncProgressDTO {
+  totalTasks: number;
+  completedTasks: number;
+  runningTaskOrder?: number;
+  runningTaskName?: string;
+  totalSyncedCount: number;
+  status: 'RUNNING' | 'IDLE';
 }
 
 export interface OsmAddressDTO {
@@ -359,7 +440,7 @@ export const addressApi = {
 
   // --- OSM Sync ---
 
-  startOsmSync: (params?: { provinceCodes?: number[] }) => {
+  startOsmSync: (params?: { provinceCodes?: number[]; districts?: { provinceCode: number; districtCode: number }[] }) => {
     return fetchJSON<{ status: string; taskCount: number }>('/api/admin/address/osm/sync', {
       method: 'POST',
       body: params ? JSON.stringify(params) : undefined,
@@ -370,9 +451,48 @@ export const addressApi = {
     return fetchJSON<OsmProvinceStatusDTO[]>('/api/admin/address/osm/status');
   },
 
+  getOsmSyncProgress: () => {
+    return fetchJSON<OsmSyncProgressDTO>('/api/admin/address/osm/progress');
+  },
+
+  getOsmDistricts: (provinceCode: number) => {
+    return fetchJSON<OsmDistrictStatusDTO[]>(`/api/admin/address/osm/districts?provinceCode=${provinceCode}`);
+  },
+
   getOsmAddresses: (provinceCode: number, page: number, size: number) => {
     return fetchJSON<PaginatedAddressesDTO>(
       `/api/admin/address/osm/addresses?provinceCode=${provinceCode}&page=${page}&size=${size}`
     );
+  },
+
+  // --- Address Enrichment ---
+
+  enrichAddress: (request: AddressEnrichRequest) => {
+    return fetchJSON<AddressEnrichResult>('/api/address/enrich', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+  },
+
+  // --- OSM Address Search ---
+
+  osmSuggestions: (params: {
+    q?: string;
+    provinceCode?: number;
+    lat?: number;
+    lon?: number;
+    radius?: number;
+    page?: number;
+    size?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.provinceCode !== undefined) qs.set('provinceCode', String(params.provinceCode));
+    if (params.lat !== undefined) qs.set('lat', String(params.lat));
+    if (params.lon !== undefined) qs.set('lon', String(params.lon));
+    if (params.radius !== undefined) qs.set('radius', String(params.radius));
+    if (params.page !== undefined) qs.set('page', String(params.page));
+    if (params.size !== undefined) qs.set('size', String(params.size));
+    return fetchJSON<PageDTO<OsmSuggestionDTO>>(`/api/address/osm-suggestions?${qs}`);
   },
 };

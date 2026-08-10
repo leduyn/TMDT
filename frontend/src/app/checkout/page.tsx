@@ -43,7 +43,8 @@ export default function CheckoutPage() {
         })),
         shippingAddress,
         promotionCode,
-        orderType: 'DROPSHIP' // Default
+        orderType: 'DROPSHIP', // Default
+        orderSource: 'CMS'
       };
 
       // Determine which API to call based on role
@@ -164,11 +165,16 @@ export default function CheckoutPage() {
                 onChange={setShippingAddress}
                 placeholder="Tìm kiếm hoặc nhập địa chỉ giao hàng..."
                 label="Địa chỉ nhận hàng"
-                onAddressSelect={(selected) => {
-                  const full = selected.parentName
-                    ? `${shippingAddress ? shippingAddress.split(',')[0].trim() + ', ' : ''}${selected.name}, ${selected.parentName}`
-                    : selected.name;
-                  setShippingAddress(full);
+                osmSearch
+                onAddressSelect={(selected: any) => {
+                  if ('displayName' in selected) {
+                    setShippingAddress(selected.displayName);
+                  } else if (selected.parentName) {
+                    const full = `${shippingAddress ? shippingAddress.split(',')[0].trim() + ', ' : ''}${selected.name}, ${selected.parentName}`;
+                    setShippingAddress(full);
+                  } else {
+                    setShippingAddress(selected.name);
+                  }
                 }}
               />
             </div>

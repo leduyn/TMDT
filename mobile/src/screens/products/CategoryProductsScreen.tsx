@@ -2,34 +2,51 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { categoryApi, productApi } from '../../api/product';
+import { promotionApi } from '../../api/promotion';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { useBuyer } from '../../context/BuyerContext';
 import { ProductCard } from '../../components/ProductCard';
 import { ProductCardHorizontal } from '../../components/ProductCardHorizontal';
-import type { CategoryDTO, ProductDTO } from '../../types';
+import { PromotionStrip } from '../../components/PromotionStrip';
+import type { CategoryDTO, ProductDTO, PromotionDTO } from '../../types';
 import { Colors, FontSize, FontWeight, Spacing } from '../../theme';
 
 export function CategoryProductsScreen({ route, navigation }: any) {
   const { categoryId, categoryName } = route.params || {};
-  const { agencyId } = useAuth();
+  const { agencyId, isStaff, canViewPromotions } = useAuth();
   const { addItem } = useCart();
+  const { selectedCustomer } = useBuyer();
   const [children, setChildren] = useState<CategoryDTO[]>([]);
   const [productsByChild, setProductsByChild] = useState<Record<number, ProductDTO[]>>({});
+  const [promotions, setPromotions] = useState<PromotionDTO[]>([]);
+  const [loadingPromotions, setLoadingPromotions] = useState(true);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     navigation.setOptions({ title: categoryName || 'Danh mục sản phẩm' });
     loadData();
-  }, []);
+    loadPromotions();
+  }, [selectedCustomer?.id]);
+
+  const loadPromotions = async () => {
+    try {
+      const data = await promotionApi.getForAgencyAndPlatform(agencyId ?? undefined);
+      setPromotions(data);
+    } catch {} finally {
+      setLoadingPromotions(false);
+    }
+  };
 
   const loadData = async () => {
     try {
+      const customerId = selectedCustomer?.id;
       const childList = await categoryApi.getChildren(categoryId);
       if (childList && childList.length > 0) {
         setChildren(childList);
         const results = await Promise.all(
           childList.map(child =>
-            productApi.getByCategory(child.id, agencyId ?? undefined)
+            productApi.getByCategory(child.id, agencyId ?? undefined, customerId)
               .then(products => ({ childId: child.id, products }))
               .catch(() => ({ childId: child.id, products: [] as ProductDTO[] }))
           )
@@ -39,7 +56,7 @@ export function CategoryProductsScreen({ route, navigation }: any) {
         setProductsByChild(map);
       } else {
         setChildren([]);
-        const products = await productApi.getByCategory(categoryId, agencyId ?? undefined);
+        const products = await productApi.getByCategory(categoryId, agencyId ?? undefined, customerId);
         setProductsByChild({ [categoryId]: products });
       }
     } catch (err) {
@@ -65,6 +82,13 @@ export function CategoryProductsScreen({ route, navigation }: any) {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {(!isStaff || canViewPromotions) && (
+        <PromotionStrip
+          promotions={promotions}
+          loading={loadingPromotions}
+          onViewAll={() => navigation.navigate('Promotions')}
+        />
+      )}
       {hasChildren ? (
         children.map(child => {
           const products = productsByChild[child.id] || [];

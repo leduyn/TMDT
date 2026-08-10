@@ -34,6 +34,6 @@ export const categoryGuide: GuideDefinition = {
     },
   ],
   condition: {
-    role: ['AGENCY'],
+    role: ['ROLE_AGENCY'],
   },
 };

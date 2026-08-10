@@ -8,6 +8,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';import { categoryApi, productApi, brandApi } from '../../api/product';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { useBuyer } from '../../context/BuyerContext';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing } from '../../theme';
 import type { CategoryDTO, ProductDTO, BrandDTO } from '../../types';
 import { CategoryItem } from '../../components/CategoryItem';
@@ -19,6 +20,7 @@ import { useGuide } from '../../guide/useGuide';
 export function CategoryListScreen({ navigation, route }: any) {
   const { agencyId, userRole } = useAuth();
   const { addItem } = useCart();
+  const { selectedCustomer } = useBuyer();
   const { startGuide } = useGuide();
 
   const fabRef = useGuideTarget('categoryFab');
@@ -41,14 +43,6 @@ export function CategoryListScreen({ navigation, route }: any) {
   const [brandProducts, setBrandProducts] = useState<ProductDTO[]>([]);
   const [brandProductsLoading, setBrandProductsLoading] = useState(false);
   const [sortOrder, setSortOrder] = useState<'default' | 'price_asc' | 'price_desc'>('default');
-
-  useFocusEffect(useCallback(() => {
-    loadCategories();
-    loadBrands();
-    if (route?.params?.initialTab === 'brand') {
-      setSidebarTab('brand');
-    }
-  }, [loadCategories, loadBrands, route?.params?.initialTab]));
 
   useEffect(() => {
     if (activeCategory && sidebarTab === 'category') {
@@ -73,7 +67,7 @@ export function CategoryListScreen({ navigation, route }: any) {
 
   const loadCategories = useCallback(async () => {
     try {
-      const data = userRole === 'AGENCY' && agencyId
+      const data = userRole === 'ROLE_AGENCY' && agencyId
         ? await categoryApi.getForAgency(agencyId)
         : await categoryApi.getAll();
       const level = data.filter(c => c.level === 1);
@@ -98,7 +92,7 @@ export function CategoryListScreen({ navigation, route }: any) {
       if (children.length > 0) {
         const results = await Promise.all(
           children.map(child =>
-            productApi.getByCategoryPaged(child.id, agencyId ?? undefined, 0, 10)
+            productApi.getByCategoryPaged(child.id, agencyId ?? undefined, 0, 10, selectedCustomer?.id)
               .then(res => ({ childId: child.id, products: res.content }))
               .catch(() => ({ childId: child.id, products: [] as ProductDTO[] }))
           )
@@ -113,7 +107,7 @@ export function CategoryListScreen({ navigation, route }: any) {
         setSubCategoryProducts(productsMap);
         setSubCategories(children.filter(c => productsMap[c.id]));
       } else {
-        const selfProducts = await productApi.getByCategoryPaged(catId, agencyId ?? undefined, 0, 10)
+        const selfProducts = await productApi.getByCategoryPaged(catId, agencyId ?? undefined, 0, 10, selectedCustomer?.id)
           .then(res => res.content)
           .catch(() => [] as ProductDTO[]);
 
@@ -149,11 +143,19 @@ export function CategoryListScreen({ navigation, route }: any) {
     }
   }, []);
 
+  useFocusEffect(useCallback(() => {
+    loadCategories();
+    loadBrands();
+    if (route?.params?.initialTab === 'brand') {
+      setSidebarTab('brand');
+    }
+  }, [loadCategories, loadBrands, route?.params?.initialTab, selectedCustomer?.id]));
+
   const loadBrandProducts = async (brandId: number) => {
     setBrandProductsLoading(true);
     setBrandProducts([]);
     try {
-      const res = await productApi.getByBrandPaged(brandId, agencyId ?? undefined, 0, 20);
+      const res = await productApi.getByBrandPaged(brandId, agencyId ?? undefined, 0, 20, selectedCustomer?.id);
       setBrandProducts(res.content);
     } catch (err) {
       console.log('Error loading brand products:', err);
@@ -268,7 +270,7 @@ export function CategoryListScreen({ navigation, route }: any) {
         <TouchableOpacity style={styles.cartHeaderBtn} onPress={() => navigation.navigate('MainTabs', { screen: 'Cart' })}>
           <Ionicons name="cart-outline" size={24} color={Colors.white} />
         </TouchableOpacity>
-        {userRole === 'AGENCY' && (
+        {userRole === 'ROLE_AGENCY' && (
           <TouchableOpacity style={styles.guideBtn} onPress={() => startGuide('3')}>
             <Ionicons name="help-circle-outline" size={22} color={Colors.white} />
           </TouchableOpacity>
@@ -279,7 +281,7 @@ export function CategoryListScreen({ navigation, route }: any) {
         <View style={[styles.center, { flex: 1 }]}>
           <Ionicons name="layers-outline" size={48} color={Colors.textTertiary} />
           <Text style={styles.emptyText}>Không có danh mục</Text>
-          {userRole === 'AGENCY' && (
+          {userRole === 'ROLE_AGENCY' && (
             <Text style={styles.emptyHintText}>Chạm vào nút + để mở thêm danh mục</Text>
           )}
         </View>
@@ -429,7 +431,7 @@ export function CategoryListScreen({ navigation, route }: any) {
       )}
 
       {/* FAB - Open Categories */}
-      {userRole === 'AGENCY' && (
+      {userRole === 'ROLE_AGENCY' && (
         <TouchableOpacity
           ref={fabRef}
           style={styles.fab}

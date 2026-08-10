@@ -35,8 +35,9 @@ export default function ProductDetailPage() {
   const [resolvedPrice, setResolvedPrice] = useState<number | null>(null);
   const [agencyId, setAgencyId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'DESCRIPTION' | 'MANUAL' | 'SPECIFICATIONS'>('DESCRIPTION');
-  const { user } = useAuth();
+  const { user, isStaff, canViewPrices, canViewPromotions } = useAuth();
   const isCompanyAdmin = user?.roles.some(r => ['ROLE_COMPANY', 'ROLE_ADMIN'].includes(r));
+  const priceHidden = isStaff && !canViewPrices;
 
   // Sync state when URL parameter changes (e.g. browser back/forward)
   useEffect(() => {
@@ -353,9 +354,9 @@ export default function ProductDetailPage() {
 
             <div className="glass-card" style={{ padding: '20px 24px', background: 'rgba(99,102,241,0.05)', borderColor: 'rgba(99,102,241,0.2)' }}>
               <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--accent-light)', marginBottom: 8 }}>
-                {formatPrice(isCompanyAdmin ? (product.basePrice || 0) : (resolvedPrice !== null ? resolvedPrice : (product.basePrice || 0)))}
+                {priceHidden ? 'Liên hệ' : formatPrice(isCompanyAdmin ? (product.basePrice || 0) : (resolvedPrice !== null ? resolvedPrice : (product.basePrice || 0)))}
               </div>
-              {!isCompanyAdmin && resolvedPrice !== null && (
+              {!isCompanyAdmin && !priceHidden && resolvedPrice !== null && (
                 <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   {(() => {
                     let oldPrice = 0;
@@ -418,7 +419,7 @@ export default function ProductDetailPage() {
           </div>
         </div>
 
-        {product.policyPreview && (
+        {product.policyPreview && !priceHidden && (
           <PricingBreakdown
             preview={product.policyPreview}
             retailEligible={!!(
@@ -427,6 +428,7 @@ export default function ProductDetailPage() {
                 product.policyPreview.retailFlow.originalPrice !== product.policyPreview.wholesaleFlow.originalPrice)
             )}
             formatPrice={formatPrice}
+            showPromotions={!(isStaff && !canViewPromotions)}
           />
         )}
 
@@ -562,10 +564,11 @@ export default function ProductDetailPage() {
   );
 }
 
-function PricingBreakdown({ preview, retailEligible, formatPrice: fmt }: {
+function PricingBreakdown({ preview, retailEligible, formatPrice: fmt, showPromotions = true }: {
   preview: ProductPolicyPreviewDTO;
   retailEligible: boolean;
   formatPrice: (p: number) => string;
+  showPromotions?: boolean;
 }) {
   const wf = preview.wholesaleFlow;
   const rf = preview.retailFlow;
@@ -587,6 +590,7 @@ function PricingBreakdown({ preview, retailEligible, formatPrice: fmt }: {
           flow={wf}
           fmt={fmt}
           policyNames={policyNames}
+          showPromotions={showPromotions}
         />
 
         {retailEligible && (
@@ -597,11 +601,12 @@ function PricingBreakdown({ preview, retailEligible, formatPrice: fmt }: {
             flow={rf}
             fmt={fmt}
             policyNames={policyNames}
+            showPromotions={showPromotions}
           />
         )}
       </div>
 
-      {allPromotions.length > 0 && (
+      {showPromotions && allPromotions.length > 0 && (
         <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 20, marginTop: 20 }}>
           <div style={{ fontWeight: 700, fontSize: '1rem', color: '#f59e0b', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>🏷️</span> Chương trình khuyến mãi
@@ -617,13 +622,14 @@ function PricingBreakdown({ preview, retailEligible, formatPrice: fmt }: {
   );
 }
 
-function PriceFlow({ title, titleColor, icon, flow, fmt, policyNames }: {
+function PriceFlow({ title, titleColor, icon, flow, fmt, policyNames, showPromotions = true }: {
   title: string;
   titleColor: string;
   icon: string;
   flow: PriceFlowDetailsDTO;
   fmt: (p: number) => string;
   policyNames: (list: PolicyEffectDTO[]) => string;
+  showPromotions?: boolean;
 }) {
   const hasPolicy = flow.appliedPolicies.length > 0;
   const hasPromotion = flow.appliedPromotions.length > 0;
@@ -644,7 +650,7 @@ function PriceFlow({ title, titleColor, icon, flow, fmt, policyNames }: {
         />
       )}
       <PriceFlowRow label="→ Sau CSBH" value={flow.priceAfterPolicy} fmt={fmt} isSub />
-      {hasPromotion && (
+      {showPromotions && hasPromotion && (
         <PriceFlowRow
           label="→ Khuyến mãi"
           value={flow.promotionDiscount}
@@ -653,10 +659,11 @@ function PriceFlow({ title, titleColor, icon, flow, fmt, policyNames }: {
           note={policyNames(flow.appliedPromotions)}
         />
       )}
-      <PriceFlowRow label="→ Sau CTKM" value={flow.finalPrice} fmt={fmt} isBold accent />
+      {showPromotions && <PriceFlowRow label="→ Sau CTKM" value={flow.finalPrice} fmt={fmt} isBold accent />}
+      {!showPromotions && <PriceFlowRow label="→ Giá cuối" value={flow.finalPrice} fmt={fmt} isBold accent />}
 
       {/* Mốc áp dụng - visible policy milestones */}
-      {(hasPolicy || hasPromotion) && (
+      {(hasPolicy || (hasPromotion && showPromotions)) && (
         <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 4 }}>
             Mốc áp dụng
@@ -664,7 +671,7 @@ function PriceFlow({ title, titleColor, icon, flow, fmt, policyNames }: {
           {flow.appliedPolicies.map((p: PolicyEffectDTO, i: number) => (
             <PolicyDetailCard key={`p-${p.id}-${i}`} policy={p} fmt={fmt} type="CSBH" />
           ))}
-          {flow.appliedPromotions.map((p: PolicyEffectDTO, i: number) => (
+          {showPromotions && flow.appliedPromotions.map((p: PolicyEffectDTO, i: number) => (
             <PolicyDetailCard key={`prom-${p.id}-${i}`} policy={p} fmt={fmt} type="CTKM" />
           ))}
         </div>

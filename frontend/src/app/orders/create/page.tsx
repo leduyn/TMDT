@@ -20,7 +20,7 @@ interface CartItem {
 
 export default function CreateOrderPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isStaff, canCreateOrder } = useAuth();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -104,7 +104,12 @@ export default function CreateOrderPage() {
     setCheckPhone('');
     setCheckTaxCode('');
     setCart([]); // Clear cart to prevent cross-agency price lists or inventory conflicts
-    setStep(2);
+    if (agency.type === 'RETAIL') {
+      setShippingAddress(agency.address || '');
+      setStep(3);
+    } else {
+      setStep(2);
+    }
   };
 
   const handleSelectCustomer = (customer: CustomerDTO | null) => {
@@ -217,7 +222,7 @@ export default function CreateOrderPage() {
     setError('');
 
     try {
-      const orderSource = user?.roles.includes('ROLE_AGENCY') ? 'Web' : 'NVKD';
+      const orderSource = 'CMS';
 
       const orderData: any = {
         agencyId: selectedAgency.id,
@@ -260,6 +265,27 @@ export default function CreateOrderPage() {
       default: return false;
     }
   };
+
+  if (isStaff && !canCreateOrder) {
+    return (
+      <div className="container">
+        <div style={{ marginBottom: 24 }}>
+          <h1 style={{ marginBottom: 4 }}>Tạo đơn hàng mới</h1>
+          <p style={{ color: 'var(--text-secondary)' }}>Tạo đơn hàng cho Khách hàng hoặc Người mua</p>
+        </div>
+        <div style={{
+          padding: '40px 24px', textAlign: 'center',
+          border: '1px dashed var(--border)', borderRadius: 16, background: 'rgba(255,255,255,0.02)'
+        }}>
+          <AlertTriangle size={40} style={{ marginBottom: 16, color: 'var(--warning)', opacity: 0.7 }} />
+          <h3 style={{ margin: '0 0 8px' }}>Không có quyền tạo đơn hàng</h3>
+          <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+            Tài khoản của bạn chưa được phân quyền "Tạo đơn hàng". Vui lòng liên hệ quản trị viên.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="container">

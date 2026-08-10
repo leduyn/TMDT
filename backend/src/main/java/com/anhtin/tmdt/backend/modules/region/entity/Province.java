@@ -1,7 +1,6 @@
 package com.anhtin.tmdt.backend.modules.region.entity;
 
 import jakarta.persistence.*;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 
 @Entity
 @Table(name = "provinces")
