@@ -1,0 +1,109 @@
+# Kế Hoạch Phát Triển Hệ Thống Tạo & Quản Lý Menu Đa Cấp Kiểu WordPress
+
+Tài liệu này mô tả chi tiết kế hoạch thiết kế và phát triển hệ thống **Quản lý Menu Động Kiểu WordPress (WordPress-like Dynamic Menu Management System)** cho dự án TMDT.
+
+Hệ thống cho phép Quản trị viên (Admin/Company) có thể linh hoạt tạo menu, kéo thả sắp xếp thứ tự/cấp độ (cha - con - cháu), chọn icon, gán phân quyền (Roles) và gán vị trí hiển thị (Sidebar, Top Navbar, Footer) trực tiếp trên trang Admin mà không cần sửa code.
+
+---
+
+## 1. Kiến Trúc Tổng Quan (Architecture Overview)
+
+```mermaid
+graph TD
+    A["Admin UI (/admin/menus)"] -->|"1. Drag & Drop Reorder<br/>2. Add Custom Links/Pages<br/>3. Assign Roles & Location"| B["Backend API (/api/admin/menus)"]
+    B --> C["Database (tbl_menu & tbl_menu_item)"]
+    C --> D["Public Menu API (/api/public/menus/location/{loc})"]
+    D -->|"Role-filtered Menu Tree"| E["Frontend Client (Sidebar.tsx / Navbar.tsx)"]
+```
+
+---
+
+## 2. Thiết Kế Cơ Sở Dữ Liệu (Database Schema)
+
+### Bảng `tbl_menu` (Quản lý các Container Menu)
+- `id`: Long (PK, Auto Increment)
+- `name`: VARCHAR(255) - Tên menu (ví dụ: *"Sidebar Admin Main"*, *"Top Navigation"*)
+- `location`: VARCHAR(50) - Vị trí hiển thị (`PRIMARY_SIDEBAR`, `TOP_NAVBAR`, `FOOTER_NAVBAR`)
+- `is_active`: BOOLEAN - Trạng thái kích hoạt (Mỗi location chỉ có 1 active menu)
+- `created_at`, `updated_at`: TIMESTAMP
+
+### Bảng `tbl_menu_item` (Các mục menu đa cấp)
+- `id`: Long (PK, Auto Increment)
+- `menu_id`: Long (FK -> `tbl_menu.id`, CASCADE DELETE)
+- `parent_id`: Long (FK -> `tbl_menu_item.id`, Nullable - Self referencing cho cấu trúc Cây)
+- `label`: VARCHAR(255) - Nhãn hiển thị của menu
+- `icon`: VARCHAR(100) - Tên Lucide Icon (VD: `LayoutDashboard`, `ShoppingBag`, `Settings`...)
+- `type`: VARCHAR(50) - Loại mục (`CUSTOM_LINK`, `SYSTEM_PAGE`, `CATEGORY_LINK`)
+- `url`: VARCHAR(500) - Đường dẫn liên kết (VD: `/dashboard`, `/categories/electronics`)
+- `target`: VARCHAR(20) - Cách mở link (`_self`, `_blank`)
+- `required_roles`: VARCHAR(500) - Phân quyền truy cập (JSON/Chuỗi phân cách: `ROLE_ADMIN,ROLE_COMPANY,ROLE_AGENCY`)
+- `sort_order`: INT - Thứ tự sắp xếp trong cùng cấp
+- `depth`: INT - Cấp độ lùi lề (0: Cấp cha, 1: Cấp con, 2: Cấp cháu)
+- `is_active`: BOOLEAN - Trạng thái ẩn/hiện mục menu
+
+---
+
+## 3. Thiết Kế Backend API (Spring Boot Module: `com.anhtin.tmdt.backend.modules.menu`)
+
+### Endpoints cho Quản trị viên (Admin CRUD & Dynamic Tree Builder)
+1. `GET /api/admin/menus`: Danh sách các Menu Container.
+2. `POST /api/admin/menus`: Tạo mới Menu Container.
+3. `PUT /api/admin/menus/{id}`: Cập nhật thông tin Menu (tên, vị trí location, trạng thái active).
+4. `DELETE /api/admin/menus/{id}`: Xóa Menu Container.
+5. `GET /api/admin/menus/{id}/tree`: Lấy danh sách cây MenuItem đầy đủ của Menu.
+6. `PUT /api/admin/menus/{id}/tree`: Lưu hàng loạt toàn bộ Cây Menu (Cập nhật `parent_id`, `sort_order`, `depth` sau khi Admin kéo thả).
+
+### Endpoints cho Client/App (Public & Role-Filtered)
+7. `GET /api/public/menus/location/{location}`: Lấy cây menu đang active của vị trí tương ứng, đã qua bộ lọc quyền (User Roles).
+
+---
+
+## 4. Thiết Kế Frontend Admin UI (`/admin/menus`)
+
+Giao diện quản lý Menu được xây dựng chuẩn theo phong cách WordPress Dashboard:
+
+### Cột Trái: Bộ chọn các phần tử để thêm vào Menu (Available Elements)
+- **Accordion Trang Hệ Thống (Pages)**: Danh sách các route có sẵn trong ứng dụng (`/dashboard`, `/products`, `/orders`, `/survey/questions`...).
+- **Accordion Danh Mục Sản Phẩm (Categories)**: Chọn nhanh các danh mục sản phẩm.
+- **Accordion Liên Kết Tùy Chỉnh (Custom Links)**: Nhập URL tùy ý và nhãn hiển thị.
+- **Nút "Thêm vào Menu" (Add to Menu)**.
+
+### Cột Phải: Trình thiết kế Cây Menu Kéo Thả (Drag & Drop Builder Canvas)
+- **Header**: Bộ chọn Menu cần sửa (`Select Menu to Edit`) hoặc nút `Tạo Menu Mới`.
+- **Khu vực Kéo-Thả (Tree List)**:
+  - Sử dụng thư viện kéo thả hỗ trợ phân cấp (như `@dnd-kit` hoặc `@hello-pangea/dnd`).
+  - Cho phép kéo sang phải để tạo Cấp Con (Indent), kéo sang trái để đưa ra Cấp Cha (Outdent).
+  - Mỗi node menu có thể bấm xòe ra để chỉnh sửa:
+    - **Nhãn hiển thị (Label)**.
+    - **Bộ chọn Icon (Icon Picker Modal)** với hơn 300+ Lucide Icons.
+    - **Phân quyền Role (Checkboxes)**: `ROLE_ADMIN`, `ROLE_COMPANY`, `ROLE_AGENCY`, `ROLE_USER`.
+    - **Mở trong tab mới (Target `_blank`)**.
+    - **Nút Xóa mục (Remove)**.
+- **Footer**: Nút **"Lưu Menu" (Save Menu)**.
+
+---
+
+## 5. Tích Hợp Động Vào `Sidebar.tsx` & `Navbar.tsx`
+
+- Cập nhật `Sidebar.tsx` để tự động gọi API `GET /api/public/menus/location/PRIMARY_SIDEBAR`.
+- **Cơ chế Fallback an toàn**: Nếu chưa tạo menu trong Database hoặc API gặp lỗi, Sidebar tự động fallback về danh sách tĩnh mặc định ban đầu để đảm bảo ứng dụng không bị gián đoạn.
+
+---
+
+## 6. Kế Hoạch Triển Khai Theo Giai Đoạn (Phased Rollout Plan)
+
+| Giai đoạn | Công việc chính | Sản phẩm đầu ra |
+| :--- | :--- | :--- |
+| **Giai đoạn 1** | Thiết kế Entity JPA, Repository, DTO & Database Migrations | Bảng `tbl_menu`, `tbl_menu_item` và backend CRUD base |
+| **Giai đoạn 2** | Xây dựng `MenuService` xử lý Cây đa cấp & Bộ lọc Role | Backend Tree Service & Public API theo Location |
+| **Giai đoạn 3** | Xây dựng UI Trình Quản Lý Menu `/admin/menus` (Drag & Drop Builder) | Trang Admin WordPress-like Menu Builder hoàn chỉnh |
+| **Giai đoạn 4** | Tích hợp Dynamic Fetching vào `Sidebar.tsx` & Test tổng thể | Sidebar render động từ Database theo đúng cấu trúc Kéo-Thả |
+
+---
+
+## 7. Xác Nhận & Đánh Giá (Verification Plan)
+
+### Kiểm tra tính năng
+1. **Tạo & Kéo thả Menu**: Vào `/admin/menus`, tạo menu *"Sidebar Chính"*, thêm các trang hệ thống, kéo thả tạo cấp con (VD: *Tổng quan* -> *Tích điểm*).
+2. **Chọn Icon & Phân quyền**: Đổi Icon cho mục menu, tích chọn chỉ hiển thị cho `ROLE_ADMIN`.
+3. **Lưu & Kiểm tra Sidebar**: Bấm *Lưu Menu*, kiểm tra `Sidebar.tsx` bên ngoài hiển thị chuẩn xác đúng thứ tự, icon và phân cấp như đã lưu trong Admin.
