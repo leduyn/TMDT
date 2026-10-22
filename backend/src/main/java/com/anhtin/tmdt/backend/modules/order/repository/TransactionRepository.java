@@ -8,8 +8,6 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
-import com.anhtin.tmdt.backend.modules.order.entity.Order;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 @Repository
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {

@@ -8,7 +8,6 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 @Repository
 public interface AgentCreditRepository extends JpaRepository<AgentCredit, Long> {

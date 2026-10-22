@@ -47,6 +47,7 @@ public class RegionSeeder implements CommandLineRunner {
         }
     }
 
+    @SuppressWarnings("unused")
     private void seedData() {
         System.out.println("Seeding regions and hierarchy...");
 

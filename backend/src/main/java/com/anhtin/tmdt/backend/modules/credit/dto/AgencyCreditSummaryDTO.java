@@ -3,7 +3,6 @@ package com.anhtin.tmdt.backend.modules.credit.dto;
 import com.anhtin.tmdt.backend.modules.credit.entity.AgentCredit;
 
 import java.time.LocalDateTime;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 /**
  * Summary of one agency's credit terms — used in the credit management list page.

@@ -1,5 +1,4 @@
 package com.anhtin.tmdt.backend.modules.order.dto;
-import com.anhtin.tmdt.backend.modules.order.entity.Order;
 
 public class OrderItemDTO {
     private Long id;

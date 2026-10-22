@@ -1,13 +1,11 @@
 package com.anhtin.tmdt.backend.modules.price.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.anhtin.tmdt.backend.modules.order.entity.Order;
 import com.anhtin.tmdt.backend.modules.price.repository.CommissionConfigRepository;
 import com.anhtin.tmdt.backend.modules.order.entity.OrderType;
-import com.anhtin.tmdt.backend.modules.product.entity.Category;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
 import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 import com.anhtin.tmdt.backend.modules.order.entity.PaymentStatus;
@@ -19,6 +17,7 @@ import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
  * Hỗ trợ cấu hình riêng cho từng Đại lý (theo category hoặc chung).
  */
 @Service
+@SuppressWarnings("null")
 public class CommissionService {
 
     @Autowired
@@ -52,7 +51,7 @@ public class CommissionService {
         }
 
         // 3. Fallback cuối: default từ entity Agency
-        Agency agency = agencyRepository.findById(agencyId)
+        agencyRepository.findById(agencyId)
                 .orElseThrow(() -> new RuntimeException("Đại lý không tồn tại"));
         return 5.0; // Default 5%
     }
@@ -75,7 +74,7 @@ public class CommissionService {
             return generalConfig.get().getDropshipCommissionRate();
         }
 
-        Agency agency = agencyRepository.findById(agencyId)
+        agencyRepository.findById(agencyId)
                 .orElseThrow(() -> new RuntimeException("Đại lý không tồn tại"));
         return 10.0; // Default 10%
     }

@@ -7,6 +7,7 @@ import Main from '@/components/Main';
 import { useAuth } from '@/context/AuthContext';
 import { retailTrendApi, RetailTrendConfig } from '@/lib/api';
 import { surveyApi, SurveyTemplateDTO, SurveyAssignmentDTO } from '@/modules/survey/surveyApi';
+import TransporterPickupConfigCard from '@/components/TransporterPickupConfigCard';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
@@ -907,6 +908,8 @@ export default function SettingsPage() {
             </div>
           )}
         </div>
+
+        <TransporterPickupConfigCard />
 
         {surveyFuncError && (
           <div style={{

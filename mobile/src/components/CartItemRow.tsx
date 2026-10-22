@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { Colors, BorderRadius, Shadow } from '../theme';
 import type { CartItem } from '../types';
-import { resolveImageUrl, formatPrice } from '../utils';
+import { resolveImageUrl, formatPrice, calculateProductPrice } from '../utils';
 import { useCart } from '../context/CartContext';
 
 interface Props {
@@ -16,10 +16,12 @@ export function CartItemRow({ item, onUpdateQuantity }: Props) {
 
   if (!product || typeof product.id === 'undefined') return null;
 
+  const pricing = calculateProductPrice(product, quantity);
   const price = product.appliedPrice ?? product.price;
   const hasDiscount = product.appliedPrice && product.appliedPrice < product.price;
   const isContactPrice = price === null || price === undefined || price === -1;
-  const subtotal = isContactPrice || typeof price !== 'number' ? 0 : price * quantity;
+  const subtotal = isContactPrice ? 0 : (pricing.totalPrice > 0 ? pricing.totalPrice : price * quantity);
+  const isTierApplied = !!pricing.tier;
 
   // Determine stock status badge
   const getStockBadge = () => {
@@ -52,8 +54,15 @@ export function CartItemRow({ item, onUpdateQuantity }: Props) {
             <Text style={styles.sku}>
               Mã: {product.sku || `SP-${product.id}`} {product.unit ? `| ${product.unit}` : ''}
             </Text>
-            <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-              <Text style={[styles.badgeText, { color: badge.color }]}>{badge.text}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+              <View style={[styles.badge, { backgroundColor: badge.bg, marginTop: 0 }]}>
+                <Text style={[styles.badgeText, { color: badge.color }]}>{badge.text}</Text>
+              </View>
+              {isTierApplied && (
+                <View style={styles.tierBadge}>
+                  <Text style={styles.tierBadgeText}>📦 Gói {pricing.tier!.quantity} {product.unit || 'cái'}</Text>
+                </View>
+              )}
             </View>
           </View>
 
@@ -168,6 +177,20 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.5,
     textTransform: 'uppercase',
+  },
+  tierBadge: {
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  tierBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#4F46E5',
+    letterSpacing: 0.3,
   },
   deleteBtn: {
     width: 32,

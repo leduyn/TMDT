@@ -61,6 +61,11 @@ export function ProductCard({ product, onPress, onAddToCart, averageRating = 0, 
               <Text style={styles.unit}>/ {product.unit}</Text>
             ) : null}
           </View>
+          {product.tierPrices && product.tierPrices.length > 0 && (
+            <View style={styles.tierPill}>
+              <Text style={styles.tierPillText}>📦 Giá gói sỉ</Text>
+            </View>
+          )}
         </View>
         {!isContactPrice && (
           <View style={styles.bottomRow}>
@@ -142,6 +147,21 @@ const styles = StyleSheet.create({
   unit: {
     fontSize: 12,
     color: '#6b7280',
+  },
+  tierPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    marginTop: 4,
+    borderWidth: 0.5,
+    borderColor: '#C7D2FE',
+  },
+  tierPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#4F46E5',
   },
   bottomRow: {
     flexDirection: 'row',

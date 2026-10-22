@@ -1,7 +1,6 @@
 package com.anhtin.tmdt.backend.modules.common.dto;
 
 import java.time.LocalDateTime;
-import com.anhtin.tmdt.backend.modules.common.entity.SenderType;
 
 public class ChatMessageDTO {
     private Long id;

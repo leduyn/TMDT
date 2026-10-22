@@ -1,5 +1,5 @@
 import { fetchJSON } from './client';
-import type { CategoryDTO, ProductDTO, AttributeDTO, AttributeValueDTO, PageDTO, BrandDTO } from '../types';
+import type { CategoryDTO, ProductDTO, AttributeDTO, AttributeValueDTO, PageDTO, BrandDTO, ProductTierPriceDTO } from '../types';
 
 export const categoryApi = {
   getAll: () => fetchJSON<CategoryDTO[]>('/api/categories'),
@@ -56,6 +56,9 @@ export const productApi = {
     if (agencyId) params += `?agencyId=${agencyId}`;
     if (customerId) params += `${params ? '&' : '?'}customerId=${customerId}`;
     return fetchJSON<ProductDTO>(`/api/products/${id}${params}`);
+  },
+  getTierPrices: (productId: number) => {
+    return fetchJSON<ProductTierPriceDTO[]>(`/api/products/${productId}/tiers`);
   },
 };
 

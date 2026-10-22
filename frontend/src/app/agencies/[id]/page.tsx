@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { agencyApi, AgencyDTO, AgencyApproveRequest, customerApi, CustomerDTO, orderApi, OrderDTO, creditApi, CreditDetail, priceListApi, PriceListDTO, priceUpdateVoucherApi, PriceUpdateVoucherDTO, customerPriceApi, AgencyProductPriceDTO, AgencyProductPriceHistoryDTO, PricePageResponse, categoryApi, CategoryDTO, productTypeApi, ProductTypeDTO, surveyApi, agencyStaffApi, AgencyStaffDTO, CreateAgencyStaffRequest, UpdateAgencyStaffRequest } from '@/lib/api';
+import { agencyApi, AgencyDTO, AgencyApproveRequest, customerApi, CustomerDTO, orderApi, OrderDTO, creditApi, CreditDetail, priceListApi, PriceListDTO, priceUpdateVoucherApi, PriceUpdateVoucherDTO, customerPriceApi, AgencyProductPriceDTO, AgencyProductPriceHistoryDTO, PricePageResponse, categoryApi, CategoryDTO, productTypeApi, ProductTypeDTO, surveyApi, agencyStaffApi, AgencyStaffDTO, CreateAgencyStaffRequest, UpdateAgencyStaffRequest, transporterApi, AgencyTransporterUsageDTO } from '@/lib/api';
 import Link from 'next/link';
 
 // UI Components
@@ -28,6 +28,9 @@ export default function AgencyDetailPage() {
   const [credit, setCredit] = useState<CreditDetail | null>(null);
   const [customers, setCustomers] = useState<CustomerDTO[]>([]);
   const [orders, setOrders] = useState<OrderDTO[]>([]);
+  const [agencyUsage, setAgencyUsage] = useState<AgencyTransporterUsageDTO | null>(null);
+  const [loadingUsage, setLoadingUsage] = useState(true);
+  const [expandedTransporterId, setExpandedTransporterId] = useState<number | null>(null);
   const [activePriceList, setActivePriceList] = useState<PriceListDTO | null>(null);
   const [customerPrices, setCustomerPrices] = useState<AgencyProductPriceDTO[]>([]);
   const [categories, setCategories] = useState<CategoryDTO[]>([]);
@@ -42,7 +45,7 @@ export default function AgencyDetailPage() {
   const [isLoadingPrices, setIsLoadingPrices] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingOrders, setIsLoadingOrders] = useState(true);
-  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'prices' | 'registration' | 'staff'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'prices' | 'registration' | 'staff' | 'transporters'>('info');
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
   
   // States for Price Update History Modal
@@ -235,6 +238,7 @@ export default function AgencyDetailPage() {
       fetchPriceAndProducts();
       fetchRegistrationData();
       fetchStaff();
+      fetchTransporterUsage();
       categoryApi.getAll().then(setCategories).catch(() => {});
       productTypeApi.getAll().then(setProductTypes).catch(() => {});
     }
@@ -304,6 +308,21 @@ export default function AgencyDetailPage() {
       setStaffList([]);
     } finally {
       setIsLoadingStaff(false);
+    }
+  };
+
+  const fetchTransporterUsage = async () => {
+    if (!token || !id) return;
+    setLoadingUsage(true);
+    try {
+      const agencyId = parseInt(id as string);
+      const data = await transporterApi.getAgencyUsage(agencyId);
+      setAgencyUsage(data);
+    } catch (err) {
+      console.error('Error fetching agency transporter usage:', err);
+      setAgencyUsage(null);
+    } finally {
+      setLoadingUsage(false);
     }
   };
 
@@ -588,6 +607,24 @@ export default function AgencyDetailPage() {
               background: activeTab === 'staff' ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.05)'
             }}>
               {staffList.length}
+            </span>
+          </button>
+          <button 
+            onClick={() => setActiveTab('transporters')}
+            style={{ 
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'transporters' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'transporters' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, transition: 'all 0.3s ease',
+              display: 'flex', alignItems: 'center', gap: 8
+            }}
+          >
+            Chành xe đã dùng
+            <span style={{ 
+              fontSize: '0.75rem', padding: '2px 8px', borderRadius: 8,
+              background: activeTab === 'transporters' ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.05)'
+            }}>
+              {agencyUsage?.transporters?.length || 0}
             </span>
           </button>
         </div>
@@ -1173,6 +1210,112 @@ export default function AgencyDetailPage() {
                 <div style={{ textAlign: 'center', padding: '60px 0', border: '1px dashed var(--border)', borderRadius: 12 }}>
                   <Users size={40} style={{ marginBottom: 16, opacity: 0.2 }} />
                   <p style={{ color: 'var(--text-muted)', margin: 0 }}>Chưa có tài khoản nhân viên nào</p>
+                </div>
+              )}
+            </GlassCard>
+          </div>
+        ) : activeTab === 'transporters' ? (
+          <div style={{ padding: '0 24px', display: 'flex', flexDirection: 'column', gap: 24 }}>
+            <GlassCard style={{ padding: 32 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--accent-light)' }}>
+                  <Building2 size={20} /> Chành xe đã sử dụng
+                </h3>
+                <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>{agencyUsage?.transporters?.length || 0} chành xe</span>
+              </div>
+
+              {loadingUsage ? (
+                <div style={{ textAlign: 'center', padding: '40px 0' }}>
+                  <div className="spinner" style={{ margin: '0 auto', width: 30, height: 30 }} />
+                </div>
+              ) : (agencyUsage?.transporters?.length || 0) > 0 ? (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
+                    <thead>
+                      <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600, width: 36 }}></th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Chành xe</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Mã</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Số điện thoại</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Số lượt dùng</th>
+                        <th style={{ padding: '12px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Lần cuối</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {agencyUsage!.transporters.map((t) => {
+                        const isOpen = expandedTransporterId === t.transporterId;
+                        const custs = t.customers || [];
+                        return (
+                          <React.Fragment key={t.transporterId}>
+                            <tr
+                              onClick={() => setExpandedTransporterId(isOpen ? null : (t.transporterId ?? null))}
+                              className="table-row-hover"
+                              style={{
+                                cursor: 'pointer',
+                                borderBottom: '1px solid var(--border-light)',
+                                background: isOpen ? 'rgba(255,255,255,0.04)' : 'transparent',
+                              }}
+                            >
+                              <td style={{ padding: '16px 8px', color: 'var(--text-muted)' }}>
+                                <span style={{ display: 'inline-block', transition: 'transform 0.2s', transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)' }}>▶</span>
+                              </td>
+                              <td style={{ padding: '16px 8px', fontWeight: 600 }}>{t.transporterName || '---'}</td>
+                              <td style={{ padding: '16px 8px' }}>{t.transporterCode || '---'}</td>
+                              <td style={{ padding: '16px 8px' }}>{t.transporterPhone || '---'}</td>
+                              <td style={{ padding: '16px 8px' }}>
+                                <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{t.usageCount || 0}</span>
+                                {custs.length > 0 && (
+                                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: 8 }}>({custs.length} KH)</span>
+                                )}
+                              </td>
+                              <td style={{ padding: '16px 8px', color: 'var(--text-muted)' }}>
+                                {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleDateString('vi-VN') : '---'}
+                              </td>
+                            </tr>
+                            {isOpen && custs.length > 0 && (
+                              <tr style={{ background: 'rgba(0,0,0,0.18)' }}>
+                                <td style={{ padding: 0 }} colSpan={6}>
+                                  <div style={{ padding: '12px 8px 12px 52px' }}>
+                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600 }}>
+                                      Khách hàng đã sử dụng chành xe này
+                                    </div>
+                                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+                                      <tbody>
+                                        {custs.map((c) => (
+                                          <tr key={c.customerId} style={{ borderTop: '1px solid var(--border-light)' }}>
+                                            <td style={{ padding: '10px 8px', fontWeight: 500 }}>
+                                              {c.customerName ? (
+                                                <Link href={`/customers/${c.customerId}`} className="btn-text" style={{ color: 'var(--accent)' }}>
+                                                  {c.customerName}
+                                                </Link>
+                                              ) : '---'}
+                                            </td>
+                                            <td style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>{c.taxCode || '---'}</td>
+                                            <td style={{ padding: '10px 8px' }}>
+                                              <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{c.usageCount || 0}</span>
+                                              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: 6 }}>lượt</span>
+                                            </td>
+                                            <td style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>
+                                              {c.lastUsedAt ? new Date(c.lastUsedAt).toLocaleDateString('vi-VN') : '---'}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '60px 0', border: '1px dashed var(--border)', borderRadius: 12 }}>
+                  <Building2 size={40} style={{ marginBottom: 16, opacity: 0.2 }} />
+                  <p style={{ color: 'var(--text-muted)', margin: 0 }}>Chưa có chành xe nào được sử dụng</p>
                 </div>
               )}
             </GlassCard>

@@ -34,13 +34,13 @@ import com.anhtin.tmdt.backend.modules.agency.repository.AgencyStorePriceListRep
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRankingRepository;
 import com.anhtin.tmdt.backend.modules.user.entity.User;
 import com.anhtin.tmdt.backend.modules.user.repository.UserRepository;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class PriceListService {
 
     @Autowired

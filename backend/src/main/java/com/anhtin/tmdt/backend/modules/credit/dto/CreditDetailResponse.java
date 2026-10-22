@@ -6,9 +6,6 @@ import com.anhtin.tmdt.backend.modules.credit.entity.OverdueDebt;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
-import com.anhtin.tmdt.backend.modules.agency.entity.AgencyCustomerAssignment;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 public class CreditDetailResponse {
 

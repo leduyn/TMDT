@@ -140,6 +140,14 @@ export interface ProductDTO {
   specification?: string;
   feature1?: string;
   feature2?: string;
+  tierPrices?: ProductTierPriceDTO[];
+}
+
+export interface ProductTierPriceDTO {
+  id?: number;
+  productId?: number;
+  quantity: number;
+  price: number;
 }
 
 export interface AttributeValueDTO {
@@ -184,9 +192,10 @@ export interface OrderDTO {
   invoiceAddress?: string;
   desiredDeliveryDate?: string;
   debtTermDays?: number;
+  transporter?: OrderTransporterDTO;
 }
 
-export type OrderStatus = 'NEW' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'CANCELLED' | 'PENDING_PAYMENT';
+export type OrderStatus = 'NEW' | 'PENDING' | 'PROCESSING' | 'SHIPPING' | 'COMPLETED' | 'CANCELLED' | 'PENDING_PAYMENT' | 'RETURNED';
 
 export interface OrderItemDTO {
   id: number;
@@ -214,6 +223,10 @@ export interface OrderRequest {
   invoiceAddress?: string;
   desiredDeliveryDate?: string;
   debtTermDays?: number;
+  transporterId?: number;
+  transporterRouteId?: number;
+  vehicleId?: number;
+  driverId?: number;
 }
 
 export interface PromotionDTO {
@@ -325,6 +338,7 @@ export interface PageDTO<T> {
 export interface CartItem {
   product: ProductDTO;
   quantity: number;
+  selectedTier?: ProductTierPriceDTO;
 }
 
 export interface SurveyOption {
@@ -360,4 +374,165 @@ export interface CustomerDTO {
   status?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface TransporterDTO {
+  id: number;
+  code: string;
+  name: string;
+  shortName?: string;
+  phone?: string;
+  email?: string;
+  contactPerson?: string;
+  note?: string;
+  addressId?: number;
+  provinceCode?: number;
+  wardCode?: number;
+  provinceName?: string;
+  wardName?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+  contacts?: TransporterContactDTO[];
+  routes?: TransporterRouteDTO[];
+  vehicles?: VehicleDTO[];
+  drivers?: DriverDTO[];
+}
+
+export interface TransporterContactDTO {
+  id: number;
+  transporterId?: number;
+  name: string;
+  phone?: string;
+  position?: string;
+  isPrimary?: boolean;
+}
+
+export interface TransporterRouteDTO {
+  id: number;
+  transporterId?: number;
+  routeName?: string;
+  originAddressId?: number;
+  originProvinceCode?: number;
+  originProvinceName?: string;
+  originWardCode?: number;
+  originWardName?: string;
+  destAddressId?: number;
+  destProvinceCode?: number;
+  destProvinceName?: string;
+  destWardCode?: number;
+  destWardName?: string;
+  deliveryDays?: number;
+  active?: boolean;
+}
+
+export interface VehicleDTO {
+  id: number;
+  transporterId?: number;
+  plateNumber?: string;
+  vehicleType?: string;
+  capacity?: number;
+  isActive?: boolean;
+  driverId?: number;
+  notes?: string;
+  routeId?: number;
+  routeName?: string;
+}
+
+export interface DriverDTO {
+  id: number;
+  transporterId?: number;
+  name: string;
+  phone?: string;
+  licenseNumber?: string;
+  isActive?: boolean;
+  routeId?: number;
+  routeName?: string;
+}
+
+export interface OrderTransporterDTO {
+  id: number;
+  orderId?: number;
+  transporterId?: number;
+  transporterCode?: string;
+  transporterName?: string;
+  transporterPhone?: string;
+  contactName?: string;
+  contactPhone?: string;
+  routeId?: number;
+  routeName?: string;
+  originProvinceName?: string;
+  originWardName?: string;
+  destProvinceName?: string;
+  destWardName?: string;
+  plateNumber?: string;
+  driverName?: string;
+  driverPhone?: string;
+  status?: string;
+  notes?: string;
+}
+
+export interface TransporterRecommendationDTO {
+  transporter: TransporterDTO;
+  score: number;
+  reasonCodes?: string[];
+  usageCount?: number;
+  completedCount?: number;
+  lastUsedAt?: string;
+  matchedRoute?: TransporterRouteDTO;
+}
+
+export interface TransporterSearchResultDTO {
+  transporter: TransporterDTO;
+  routes: TransporterRouteDTO[];
+  matchesDestinationWard: boolean;
+}
+
+export interface PickupConfigDTO {
+  provinceCode?: number;
+  wardCode?: number;
+}
+
+export interface TransporterQuickCreateRequest {
+  name: string;
+  phone?: string;
+  email?: string;
+  contactPerson?: string;
+  provinceCode?: number;
+  provinceName?: string;
+  wardCode?: number;
+  wardName?: string;
+  routeName?: string;
+  originProvinceCode?: number;
+  originProvinceName?: string;
+  originWardCode?: number;
+  originWardName?: string;
+  destProvinceCode?: number;
+  destProvinceName?: string;
+  destWardCode?: number;
+  destWardName?: string;
+  deliveryDays?: number;
+  contactName?: string;
+  contactPhone?: string;
+  contactPosition?: string;
+  driverName?: string;
+  driverPhone?: string;
+  driverLicense?: string;
+  plateNumber?: string;
+  vehicleType?: string;
+  capacity?: number;
+}
+
+export interface TransporterQuickCreateResult {
+  transporter: TransporterDTO;
+  route: TransporterRouteDTO;
+}
+
+export interface CurrentRegionDTO {
+  id?: number;
+  code?: number;
+  name?: string;
+  codename?: string;
+  divisionType?: string;
+  nameSearch?: string;
 }

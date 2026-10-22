@@ -38,6 +38,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class SalesPolicyService {
 
     @Autowired
@@ -344,6 +345,7 @@ public class SalesPolicyService {
                 .orElse("BRONZE");
     }
 
+    @SuppressWarnings("unused")
     private boolean compareQuantity(double actual, double threshold, String operator) {
         if (operator == null) return false;
         switch (operator.toUpperCase()) {
@@ -844,6 +846,7 @@ public class SalesPolicyService {
         return adjustedPrice;
     }
 
+    @SuppressWarnings("unused")
     private double calculateAdjustedPrice(SalesPolicy policy, Product product, int quantity, Double currentPrice) {
         double minQtyVal = product.getMinPurchaseQuantity() != null ? product.getMinPurchaseQuantity().doubleValue() : 1.0;
         int minQty = (int) Math.ceil(minQtyVal);
@@ -968,6 +971,7 @@ public class SalesPolicyService {
         return bestTier;
     }
 
+    @SuppressWarnings("unused")
     private int getWholesaleQuantity(SalesPolicy policy, Product product, Double basePrice) {
         double minQtyVal = product.getMinPurchaseQuantity() != null ? product.getMinPurchaseQuantity().doubleValue() : 1.0;
         int minQty = (int) Math.ceil(minQtyVal);
@@ -1058,10 +1062,12 @@ public class SalesPolicyService {
         return eff;
     }
 
+    @SuppressWarnings("unused")
     private PolicyEffectDTO buildPolicyEffect(SalesPolicy policy, Product product, int quantity, Double originalPrice, Double adjustedPrice) {
         return buildPolicyEffect(policy, product, quantity, originalPrice, adjustedPrice, false);
     }
 
+    @SuppressWarnings("unused")
     private String buildConditionText(SalesPolicy policy, Product product, int quantity) {
         SalesPolicyTier bestTier = null;
         double minQty = product.getMinPurchaseQuantity() != null ? product.getMinPurchaseQuantity().doubleValue() : 1.0;

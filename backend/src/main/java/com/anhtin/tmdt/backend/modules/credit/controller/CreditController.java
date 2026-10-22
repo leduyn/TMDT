@@ -33,6 +33,7 @@ import com.anhtin.tmdt.backend.modules.order.repository.OrderRepository;
 @RestController
 @RequestMapping("/api/credit")
 @RequiredArgsConstructor
+@SuppressWarnings("null")
 public class CreditController {
 
     private final CreditService           creditService;

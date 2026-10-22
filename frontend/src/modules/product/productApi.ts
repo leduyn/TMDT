@@ -157,6 +157,14 @@ export interface ProductDTO {
   specification?: string;
   feature1?: string;
   feature2?: string;
+  tierPrices?: ProductTierPriceDTO[];
+}
+
+export interface ProductTierPriceDTO {
+  id?: number;
+  productId?: number;
+  quantity: number;
+  price: number;
 }
 
 export interface ProductRequest {
@@ -308,7 +316,22 @@ export const productApi = {
     fetchJSON<any>(`/api/products/${id}`, {
       method: 'DELETE',
     }),
+  getTierPrices: (productId: number) =>
+    fetchJSON<ProductTierPriceDTO[]>(`/api/products/${productId}/tiers`),
+  saveTierPrices: (productId: number, tierPrices: ProductTierPriceDTO[]) =>
+    fetchJSON<ProductTierPriceDTO[]>(`/api/products/tiers?productId=${productId}`, {
+      method: 'POST',
+      body: JSON.stringify(tierPrices),
+    }),
+  deleteTierPrice: (id: number) =>
+    fetchJSON<any>(`/api/products/tiers/${id}`, {
+      method: 'DELETE',
+    }),
 };
+
+export const getProductTierPrices = productApi.getTierPrices;
+export const saveProductTierPrices = productApi.saveTierPrices;
+export const deleteProductTierPrice = productApi.deleteTierPrice;
 
 export const brandApi = {
   getAll: () => fetchJSON<BrandDTO[]>('/api/brands'),

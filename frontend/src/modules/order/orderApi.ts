@@ -1,4 +1,5 @@
 import { fetchJSON } from "@/lib/fetcher";
+import { OrderTransporterDTO } from "@/modules/transporter/transporterApi";
 
 export interface OrderItemDTO {
   id: number;
@@ -19,7 +20,7 @@ export interface OrderDTO {
   totalAmount: number;
   discountAmount: number;
   deliveryFee: number;
-  status: 'NEW' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'CANCELLED' | 'PENDING_PAYMENT';
+  status: 'NEW' | 'PENDING' | 'PROCESSING' | 'SHIPPING' | 'COMPLETED' | 'CANCELLED' | 'PENDING_PAYMENT' | 'RETURNED';
   orderType?: string;
   shippingAddress?: string;
   promotionCode?: string;
@@ -33,6 +34,7 @@ export interface OrderDTO {
   createdByName?: string;
   updatedDate?: string;
   desiredDeliveryDate?: string;
+  transporter?: OrderTransporterDTO;
 }
 
 export interface OrderRequest {
@@ -54,6 +56,11 @@ export interface OrderRequest {
   deliveryFee?: number;
   paymentMethod?: string;
   orderSource?: string;
+  transporterId?: number;
+  tripId?: number; // New: ID of the selected trip (contains schedule info)
+  transporterRouteId?: number; // Kept for backward compatibility
+  vehicleId?: number;
+  driverId?: number;
 }
 
 export interface OrderStatusHistoryDTO {
@@ -70,6 +77,11 @@ export interface OrderTimeoutConfig {
   newOrderApprovalMinutes: number;
   pendingOrderApprovalMinutes: number;
   reorderCancelMinutes: number;
+}
+
+export interface TransporterStatusUpdateRequest {
+  status?: string;
+  notes?: string;
 }
 
 export const orderApi = {
@@ -98,6 +110,12 @@ export const orderApi = {
   confirmPayment: (id: number) => fetchJSON<{ message: string }>(`/api/orders/${id}/confirm-payment`, {
     method: 'POST'
   }),
+  getOrderTransporter: (id: number) => fetchJSON<OrderTransporterDTO>(`/api/orders/${id}/transporter`),
+  updateTransporterStatus: (id: number, data: TransporterStatusUpdateRequest) =>
+    fetchJSON<OrderTransporterDTO>(`/api/orders/${id}/transporter-status`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
   getOrderTimeoutConfig: () => fetchJSON<OrderTimeoutConfig>('/api/config/order-timeouts'),
   saveOrderTimeoutConfig: (data: OrderTimeoutConfig) => fetchJSON<void>('/api/config/order-timeouts', {
     method: 'PUT',

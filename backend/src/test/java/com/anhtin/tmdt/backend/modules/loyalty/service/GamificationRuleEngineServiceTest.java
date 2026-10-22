@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @SpringBootTest
+@SuppressWarnings("null")
 public class GamificationRuleEngineServiceTest {
 
     @Autowired

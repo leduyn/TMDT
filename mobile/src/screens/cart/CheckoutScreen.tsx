@@ -21,8 +21,18 @@ import { orderApi } from '../../api/order';
 import { agencyApi } from '../../api/agency';
 import { customerApi } from '../../api/customer';
 import { creditApi } from '../../api/credit';
+import { transporterApi, addressApi } from '../../api/transporter';
 import { Colors, BorderRadius, Shadow, Spacing, FontSize, FontWeight } from '../../theme';
-import type { OrderRequest, CustomerDTO } from '../../types';
+import type {
+  OrderRequest,
+  CustomerDTO,
+  TransporterDTO,
+  TransporterRouteDTO,
+  TransporterRecommendationDTO,
+  TransporterSearchResultDTO,
+  CurrentRegionDTO,
+  PickupConfigDTO,
+} from '../../types';
 import { resolveImageUrl } from '../../utils';
 
 interface ShippingAddress {
@@ -232,7 +242,45 @@ export function CheckoutScreen({ navigation }: any) {
 
   // Coupon States
   const [couponCode, setCouponCode] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState<string | null>('FREESHIP_AGENCY');
+const [appliedPromo, setAppliedPromo] = useState<string | null>('FREESHIP_AGENCY');
+
+  // Transporter / Chành xe state
+  const [transporterRecommendations, setTransporterRecommendations] = useState<TransporterRecommendationDTO[]>([]);
+  const [loadingTransporters, setLoadingTransporters] = useState(false);
+  const [selectedTransporter, setSelectedTransporter] = useState<TransporterDTO | null>(null);
+  const [selectedTransporterRoute, setSelectedTransporterRoute] = useState<TransporterRouteDTO | null>(null);
+  const [showTransporterPicker, setShowTransporterPicker] = useState(false);
+  const [pickupConfig, setPickupConfig] = useState<PickupConfigDTO | null>(null);
+  const [transporterProvinces, setTransporterProvinces] = useState<CurrentRegionDTO[]>([]);
+  const [transporterWards, setTransporterWards] = useState<CurrentRegionDTO[]>([]);
+  const [transporterDestWards, setTransporterDestWards] = useState<CurrentRegionDTO[]>([]);
+  const [transporterOriginProvince, setTransporterOriginProvince] = useState<CurrentRegionDTO | null>(null);
+  const [transporterOriginWard, setTransporterOriginWard] = useState<CurrentRegionDTO | null>(null);
+  const [transporterDestProvince, setTransporterDestProvince] = useState<CurrentRegionDTO | null>(null);
+  const [transporterDestWard, setTransporterDestWard] = useState<CurrentRegionDTO | null>(null);
+  const [searchResults, setSearchResults] = useState<TransporterSearchResultDTO[]>([]);
+  const [transporterSearchLoading, setTransporterSearchLoading] = useState(false);
+const [searchSearched, setSearchSearched] = useState(false);
+
+  // Quick-create state
+  const [showTransporterQuickCreate, setShowTransporterQuickCreate] = useState(false);
+  const [transporterQuickCreateLoading, setTransporterQuickCreateLoading] = useState(false);
+  const [transporterQuickCreateForm, setTransporterQuickCreateForm] = useState({
+    name: '',
+    routeName: '',
+    contactName: '',
+    contactPhone: '',
+    driverName: '',
+    driverPhone: '',
+    plateNumber: '',
+    vehicleType: '',
+  });
+  const [qcOriginProvince, setQcOriginProvince] = useState<CurrentRegionDTO | null>(null);
+  const [qcOriginWard, setQcOriginWard] = useState<CurrentRegionDTO | null>(null);
+  const [qcDestProvince, setQcDestProvince] = useState<CurrentRegionDTO | null>(null);
+  const [qcDestWard, setQcDestWard] = useState<CurrentRegionDTO | null>(null);
+  const [qcOriginWards, setQcOriginWards] = useState<CurrentRegionDTO[]>([]);
+  const [qcDestWards, setQcDestWards] = useState<CurrentRegionDTO[]>([]);
 
   // Shipping and Discount math
   const baseShippingFee = 45000;
@@ -417,7 +465,79 @@ export function CheckoutScreen({ navigation }: any) {
         invoiceAddress: invoiceAddress || undefined,
         desiredDeliveryDate: desiredDeliveryDate.toISOString(),
         ...(agencyType === 'WHOLESALE' && effectiveDebtTerm !== undefined ? { debtTermDays: effectiveDebtTerm } : {}),
-      };
+};
+
+  const openTransporterQuickCreate = () => {
+    setTransporterQuickCreateForm({
+      name: '',
+      routeName: '',
+      contactName: '',
+      contactPhone: '',
+      driverName: '',
+      driverPhone: '',
+      plateNumber: '',
+      vehicleType: '',
+    });
+    setQcOriginProvince(transporterOriginProvince);
+    setQcOriginWard(transporterOriginWard);
+    setQcDestProvince(transporterDestProvince);
+    setQcDestWard(transporterDestWard);
+    if (transporterOriginProvince?.code) {
+      addressApi.getCurrentWards(transporterOriginProvince.code).then(setQcOriginWards).catch(() => setQcOriginWards([]));
+    } else {
+      setQcOriginWards([]);
+    }
+    if (transporterDestProvince?.code) {
+      addressApi.getCurrentWards(transporterDestProvince.code).then(setQcDestWards).catch(() => setQcDestWards([]));
+    } else {
+      setQcDestWards([]);
+    }
+    setShowTransporterQuickCreate(true);
+  };
+
+  const handleQuickCreateTransporter = async () => {
+    if (!transporterQuickCreateForm.name.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên chành xe.');
+      return;
+    }
+    if (!qcOriginProvince?.code || !qcDestProvince?.code) {
+      Alert.alert('Lỗi', 'Vui lòng chọn tỉnh đi và tỉnh đến.');
+      return;
+    }
+    setTransporterQuickCreateLoading(true);
+    try {
+      const res = await transporterApi.quickCreate({
+        name: transporterQuickCreateForm.name.trim(),
+        routeName: transporterQuickCreateForm.routeName.trim() || undefined,
+        originProvinceCode: qcOriginProvince.code,
+        originProvinceName: qcOriginProvince.name,
+        originWardCode: qcOriginWard?.code,
+        originWardName: qcOriginWard?.name,
+        destProvinceCode: qcDestProvince.code,
+        destProvinceName: qcDestProvince.name,
+        destWardCode: qcDestWard?.code,
+        destWardName: qcDestWard?.name,
+        contactName: transporterQuickCreateForm.contactName.trim() || undefined,
+        contactPhone: transporterQuickCreateForm.contactPhone.trim() || undefined,
+        driverName: transporterQuickCreateForm.driverName.trim() || undefined,
+        driverPhone: transporterQuickCreateForm.driverPhone.trim() || undefined,
+        plateNumber: transporterQuickCreateForm.plateNumber.trim() || undefined,
+        vehicleType: transporterQuickCreateForm.vehicleType.trim() || undefined,
+      });
+      setShowTransporterQuickCreate(false);
+      handleSelectSearchResult(res.transporter, res.route);
+    } catch (err: any) {
+      Alert.alert('Lỗi', err.message || 'Tạo chành xe mới thất bại.');
+    } finally {
+      setTransporterQuickCreateLoading(false);
+    }
+  };
+
+  const handleSelectSearchResult = (transporter: TransporterDTO, route: TransporterRouteDTO) => {
+    setSelectedTransporter(transporter);
+    setSelectedTransporterRoute(route);
+    setShowTransporterPicker(false);
+  };
 
       let result: { message: string; orderId?: number };
       if (user?.role === 'ROLE_AGENCY') {

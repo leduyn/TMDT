@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @Service
+@SuppressWarnings("null")
 public class RegionSyncService {
 
     @Autowired private CurrentProvinceRepository currentProvinceRepository;

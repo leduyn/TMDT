@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Component
+@SuppressWarnings("null")
 public class AddressParser {
 
     @Autowired @Lazy
@@ -445,7 +446,7 @@ public class AddressParser {
             } else if (bestDScore >= 0.5 && bestDScore > bestPScore && matchedDistrict == null) {
                 matchedDistrict = bestD;
                 unknownStart = i;
-                if (matchedProvince == null) {
+                if (matchedProvince == null && matchedDistrict != null) {
                     matchedProvince = matchedDistrict.getProvince();
                 }
             } else {

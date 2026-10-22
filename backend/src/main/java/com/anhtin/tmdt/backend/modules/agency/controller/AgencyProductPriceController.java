@@ -20,6 +20,7 @@ import com.anhtin.tmdt.backend.modules.agency.service.CustomerPriceSyncService;
 
 @RestController
 @RequestMapping("/api/customer-prices")
+@SuppressWarnings("null")
 public class AgencyProductPriceController {
 
     @Autowired

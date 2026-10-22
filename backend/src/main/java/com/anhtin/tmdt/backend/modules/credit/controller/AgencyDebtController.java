@@ -10,8 +10,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.stream.Collectors;
-import com.anhtin.tmdt.backend.modules.order.entity.Order;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 @RestController
 @RequestMapping("/api/agency-debts")

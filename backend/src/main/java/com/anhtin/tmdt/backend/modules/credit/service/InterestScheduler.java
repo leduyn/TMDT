@@ -13,8 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.credit.entity.AgencyDebt;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 @Service
 public class InterestScheduler {

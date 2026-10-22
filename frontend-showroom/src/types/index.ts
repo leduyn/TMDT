@@ -6,6 +6,11 @@ export interface CategoryDTO {
   level?: number
 }
 
+export interface TierPriceDTO {
+  quantity: number
+  price: number
+}
+
 export interface ProductDTO {
   id: number
   name: string
@@ -22,6 +27,7 @@ export interface ProductDTO {
   appliedPrice?: number
   brand?: BrandDTO
   productType?: ProductTypeDTO
+  tierPrices?: TierPriceDTO[]
 }
 
 export interface BrandDTO {

@@ -6,6 +6,10 @@ import com.anhtin.tmdt.backend.modules.order.dto.OrderRequest;
 import com.anhtin.tmdt.backend.modules.order.dto.OrderStatusHistoryDTO;
 import com.anhtin.tmdt.backend.modules.order.dto.StatusUpdateRequest;
 import com.anhtin.tmdt.backend.modules.order.service.OrderService;
+import com.anhtin.tmdt.backend.modules.transporter.dto.TransporterRecommendationDTO;
+import com.anhtin.tmdt.backend.modules.transporter.dto.TransporterStatusUpdateRequest;
+import com.anhtin.tmdt.backend.modules.transporter.service.TransporterRecommendationService;
+import com.anhtin.tmdt.backend.modules.transporter.service.TransporterSelectionService;
 import com.anhtin.tmdt.backend.modules.user.entity.User;
 import com.anhtin.tmdt.backend.modules.user.repository.UserRepository;
 import com.anhtin.tmdt.backend.security.services.AgencyUserDetails;
@@ -29,6 +33,12 @@ public class OrderController {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private TransporterRecommendationService transporterRecommendationService;
+
+    @Autowired
+    private TransporterSelectionService transporterSelectionService;
 
     private Long resolveUserId(Authentication authentication) {
         if (authentication == null) return null;
@@ -196,6 +206,34 @@ public class OrderController {
     @PreAuthorize("hasRole('CUSTOMER') or hasRole('AGENCY') or hasRole('COMPANY') or hasRole('ADMIN')")
     public ResponseEntity<List<OrderStatusHistoryDTO>> getOrderHistory(@PathVariable Long id) {
         return ResponseEntity.ok(orderService.getOrderStatusHistory(id));
+    }
+
+    @GetMapping("/transporter-recommendations")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('AGENCY')")
+    public ResponseEntity<List<TransporterRecommendationDTO>> getTransporterRecommendations(
+            @RequestParam Long customerId, Authentication authentication) {
+        Long employeeId = resolveUserId(authentication);
+        return ResponseEntity.ok(transporterRecommendationService.recommend(customerId, employeeId));
+    }
+
+    @GetMapping("/{id}/transporter")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('AGENCY')")
+    public ResponseEntity<?> getOrderTransporter(@PathVariable Long id) {
+        return ResponseEntity.ok(transporterSelectionService.getOrderTransporter(id));
+    }
+
+    @PutMapping("/{id}/transporter-status")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('AGENCY')")
+    public ResponseEntity<?> updateTransporterStatus(@PathVariable Long id,
+            @RequestBody(required = false) TransporterStatusUpdateRequest req, Authentication authentication) {
+        try {
+            String status = req != null && req.getStatus() != null ? req.getStatus() : "";
+            String notes = req != null ? req.getNotes() : null;
+            Long changedByUserId = resolveUserId(authentication);
+            return ResponseEntity.ok(transporterSelectionService.updateTransporterStatus(id, status, notes, changedByUserId));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
     }
 
     @PostMapping("/{id}/confirm-payment")

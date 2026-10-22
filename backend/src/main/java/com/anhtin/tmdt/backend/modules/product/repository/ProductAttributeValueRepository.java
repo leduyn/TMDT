@@ -9,10 +9,6 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.order.entity.Order;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
-import com.anhtin.tmdt.backend.modules.product.entity.Attribute;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 @Repository
 public interface ProductAttributeValueRepository extends JpaRepository<ProductAttributeValue, Long> {

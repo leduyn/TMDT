@@ -254,6 +254,23 @@ export default function ProductsPage() {
                 </span>
               </div>
             )}
+            {p.tierPrices && p.tierPrices.length > 0 && !priceHidden && (
+              <span style={{
+                fontSize: '0.68rem',
+                padding: '2px 6px',
+                borderRadius: 4,
+                fontWeight: 600,
+                background: 'rgba(99, 102, 241, 0.12)',
+                color: 'var(--accent-light)',
+                border: '1px solid rgba(99, 102, 241, 0.25)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+                marginTop: 2
+              }}>
+                📦 Có giá gói sỉ ({p.tierPrices.length})
+              </span>
+            )}
           </div>
         );
       }
@@ -577,14 +594,50 @@ export default function ProductsPage() {
                               <span style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent-light)' }}>
                                 {formatPrice(price || 0)}
                               </span>
+                              {product.tierPrices && product.tierPrices.length > 0 && (
+                                <span style={{
+                                  fontSize: '0.68rem',
+                                  padding: '2px 6px',
+                                  borderRadius: 4,
+                                  fontWeight: 600,
+                                  background: 'rgba(99, 102, 241, 0.12)',
+                                  color: 'var(--accent-light)',
+                                  border: '1px solid rgba(99, 102, 241, 0.25)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3,
+                                  alignSelf: 'flex-start'
+                                }}>
+                                  📦 {product.tierPrices.length} gói sỉ
+                                </span>
+                              )}
                             </div>
                           );
                         }
                         
                         return (
-                          <span style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent-light)' }}>
-                            {formatPrice(price || 0)}
-                          </span>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent-light)' }}>
+                              {formatPrice(price || 0)}
+                            </span>
+                            {product.tierPrices && product.tierPrices.length > 0 && (
+                              <span style={{
+                                fontSize: '0.68rem',
+                                padding: '2px 6px',
+                                borderRadius: 4,
+                                fontWeight: 600,
+                                background: 'rgba(99, 102, 241, 0.12)',
+                                color: 'var(--accent-light)',
+                                border: '1px solid rgba(99, 102, 241, 0.25)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                alignSelf: 'flex-start'
+                              }}>
+                                📦 {product.tierPrices.length} gói sỉ
+                              </span>
+                            )}
+                          </div>
                         );
                       })()}
                       

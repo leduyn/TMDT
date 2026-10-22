@@ -3,7 +3,6 @@ package com.anhtin.tmdt.backend.modules.common.dto;
 import com.anhtin.tmdt.backend.modules.product.entity.AttributeValue;
 import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
 
 @NoArgsConstructor
 @AllArgsConstructor

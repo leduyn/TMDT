@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { customerApi, CustomerDTO, orderApi, OrderDTO } from '@/lib/api';
+import { customerApi, CustomerDTO, orderApi, OrderDTO, transporterApi, OrderTransporterDTO } from '@/lib/api';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Badge, { BadgeType } from '@/components/ui/Badge';
@@ -20,10 +20,12 @@ export default function CustomerDetailPage() {
   const router = useRouter();
   const [customer, setCustomer] = useState<CustomerDTO | null>(null);
   const [orders, setOrders] = useState<OrderDTO[]>([]);
+  const [transporterUsage, setTransporterUsage] = useState<OrderTransporterDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingOrders, setLoadingOrders] = useState(true);
+  const [loadingUsage, setLoadingUsage] = useState(true);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState<'info' | 'orders'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'transporters'>('info');
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [newStatus, setNewStatus] = useState('');
   const [statusLoading, setStatusLoading] = useState(false);
@@ -46,6 +48,13 @@ export default function CustomerDetailPage() {
         console.error('Error fetching orders:', err);
       })
       .finally(() => setLoadingOrders(false));
+
+    transporterApi.getCustomerUsage(customerId)
+      .then(setTransporterUsage)
+      .catch(err => {
+        console.error('Error fetching transporter usage:', err);
+      })
+      .finally(() => setLoadingUsage(false));
   }, [id]);
 
   const getStatusColor = (status: string) => {
@@ -67,6 +76,17 @@ export default function CustomerDetailPage() {
       default: return status;
     }
   };
+
+  const TRANSPORTER_STATUS: Record<string, { label: string; color: string }> = {
+    PENDING_PICKUP: { label: 'Chờ lấy hàng', color: '#f1c40f' },
+    PICKED_UP: { label: 'Đã lấy hàng', color: '#3498db' },
+    IN_TRANSIT: { label: 'Đang vận chuyển', color: '#3498db' },
+    DELIVERED: { label: 'Đã giao', color: '#2ecc71' },
+    FAILED: { label: 'Giao thất bại', color: '#e74c3c' },
+    RETURNED: { label: 'Đã hoàn hàng', color: '#e67e22' },
+    CANCELLED: { label: 'Đã hủy', color: '#e74c3c' },
+  };
+  const transporterStatus = (s?: string) => TRANSPORTER_STATUS[s || ''] || { label: s || '---', color: 'var(--text-muted)' };
 
   const handleStatusChange = async () => {
     if (!customer || !newStatus) return;
@@ -156,6 +176,24 @@ export default function CustomerDetailPage() {
               {orders.length}
             </span>
           </button>
+          <button
+            onClick={() => setActiveTab('transporters')}
+            style={{
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'transporters' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'transporters' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, transition: 'all 0.3s ease',
+              display: 'flex', alignItems: 'center', gap: 8
+            }}
+          >
+            Chành xe đã dùng
+            <span style={{
+              fontSize: '0.75rem', padding: '2px 8px', borderRadius: 8,
+              background: activeTab === 'transporters' ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.05)'
+            }}>
+              {transporterUsage.length}
+            </span>
+          </button>
         </div>
 
         {activeTab === 'info' ? (
@@ -210,7 +248,7 @@ export default function CustomerDetailPage() {
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeTab === 'orders' ? (
           <div className="glass-card" style={{ padding: 32 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
               <h3 style={{ margin: 0 }}>Lịch sử giao dịch</h3>
@@ -266,6 +304,94 @@ export default function CustomerDetailPage() {
               <div style={{ textAlign: 'center', padding: '60px 0', border: '1px dashed var(--border)', borderRadius: 12 }}>
                 <div style={{ fontSize: 40, marginBottom: 16, opacity: 0.3 }}>🛒</div>
                 <p style={{ color: 'var(--text-muted)', margin: 0 }}>Chưa có giao dịch nào được ghi nhận</p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="glass-card" style={{ padding: 32 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+              <h3 style={{ margin: 0 }}>Chành xe đã sử dụng</h3>
+              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>{transporterUsage.length} lượt</span>
+            </div>
+
+            {loadingUsage ? (
+              <div style={{ textAlign: 'center', padding: '40px 0' }}>
+                <div className="loading-spinner" style={{ margin: '0 auto' }} />
+              </div>
+            ) : transporterUsage.length > 0 ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 20 }}>
+                {transporterUsage.map((u) => {
+                  const st = transporterStatus(u.status);
+                  return (
+                    <div key={u.id} style={{
+                      border: '1px solid var(--border)', borderRadius: 16, padding: 20,
+                      display: 'flex', flexDirection: 'column', gap: 16, background: 'rgba(255,255,255,0.02)'
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <strong style={{ fontSize: '1.05rem' }}>{u.transporterName || '---'}</strong>
+                            {u.transporterCode && (
+                              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{u.transporterCode}</span>
+                            )}
+                          </div>
+                          {u.transporterPhone && (
+                            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: 2 }}>{u.transporterPhone}</div>
+                          )}
+                        </div>
+                        <span style={{
+                          padding: '4px 10px', borderRadius: 20, fontSize: '0.78rem', fontWeight: 600, whiteSpace: 'nowrap',
+                          background: `${st.color}20`, color: st.color, border: `1px solid ${st.color}40`
+                        }}>
+                          {st.label}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: '0.9rem' }}>
+                        <div>
+                          <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 2 }}>Tuyến</small>
+                          <strong>{u.routeName || '---'}</strong>
+                          {(u.originProvinceName || u.destProvinceName) && (
+                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                              {u.originProvinceName || ''}{u.originProvinceName && u.destProvinceName ? ' → ' : ''}{u.destProvinceName || ''}
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 2 }}>Chuyến</small>
+                          <strong>{u.tripId ? `#${u.tripId}` : '---'}</strong>
+                          {u.tripScheduleDate && (
+                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{u.tripScheduleDate}</div>
+                          )}
+                        </div>
+                        <div>
+                          <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 2 }}>Xe</small>
+                          <strong>{u.plateNumber || '---'}</strong>
+                        </div>
+                        <div>
+                          <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 2 }}>Tài xế</small>
+                          <strong>{u.driverName || '---'}</strong>
+                          {u.driverPhone && (
+                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{u.driverPhone}</div>
+                          )}
+                        </div>
+                      </div>
+
+                      {u.orderId && (
+                        <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: 12, textAlign: 'right' }}>
+                          <Link href={`/orders/${u.orderId}`} className="btn-text" style={{ fontSize: '0.85rem', color: 'var(--accent)' }}>
+                            Xem đơn #{u.orderId} →
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div style={{ textAlign: 'center', padding: '60px 0', border: '1px dashed var(--border)', borderRadius: 12 }}>
+                <div style={{ fontSize: 40, marginBottom: 16, opacity: 0.3 }}>🚚</div>
+                <p style={{ color: 'var(--text-muted)', margin: 0 }}>Chưa có chành xe nào được ghi nhận</p>
               </div>
             )}
           </div>

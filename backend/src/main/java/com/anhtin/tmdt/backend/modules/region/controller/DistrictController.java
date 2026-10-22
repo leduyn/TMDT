@@ -13,6 +13,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/districts")
 @CrossOrigin(origins = "*")
+@SuppressWarnings("null")
 public class DistrictController {
 
     @Autowired

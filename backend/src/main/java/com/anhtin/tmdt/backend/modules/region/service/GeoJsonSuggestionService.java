@@ -41,12 +41,11 @@ public class GeoJsonSuggestionService {
         final String street;
         final String subdistrict;
         final String district;
-        final String province;
         final String structuredAddress;
 
         GeoJsonEntry(String fullAddress, String streetAddress, String city, String name,
                 Double latitude, Double longitude,
-                String housenumber, String street, String subdistrict, String district, String province,
+                String housenumber, String street, String subdistrict, String district,
                 String structuredAddress) {
             this.fullAddress = fullAddress;
             this.streetAddress = streetAddress;
@@ -58,7 +57,6 @@ public class GeoJsonSuggestionService {
             this.street = street;
             this.subdistrict = subdistrict;
             this.district = district;
-            this.province = province;
             this.structuredAddress = structuredAddress;
             this.searchText = (fullAddress + " " + (name != null ? name : "")).toLowerCase();
         }
@@ -219,7 +217,6 @@ public class GeoJsonSuggestionService {
                         centroid != null ? centroid[0] : null,
                         centroid != null ? centroid[1] : null,
                         housenumber, street, subdistrict, district,
-                        provinceVal != null ? provinceVal : "",
                         structuredAddress));
                 count++;
             }

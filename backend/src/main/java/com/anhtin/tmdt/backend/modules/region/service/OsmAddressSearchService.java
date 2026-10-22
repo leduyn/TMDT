@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class OsmAddressSearchService {
 
     private static final double EARTH_RADIUS_KM = 6371;

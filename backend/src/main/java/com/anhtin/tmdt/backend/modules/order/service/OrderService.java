@@ -24,6 +24,7 @@ import com.anhtin.tmdt.backend.modules.product.repository.ProductRepository;
 import com.anhtin.tmdt.backend.modules.promotion.service.PromotionService;
 import com.anhtin.tmdt.backend.modules.salespolicy.entity.SalesPolicyTier;
 import com.anhtin.tmdt.backend.modules.salespolicy.service.SalesPolicyService;
+import com.anhtin.tmdt.backend.modules.transporter.service.TransporterSelectionService;
 import com.anhtin.tmdt.backend.modules.user.entity.User;
 import com.anhtin.tmdt.backend.modules.user.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class OrderService {
 
     @Autowired
@@ -86,6 +88,9 @@ public class OrderService {
 
     @Autowired
     private AgencyDebtService agencyDebtService;
+
+    @Autowired
+    private TransporterSelectionService transporterSelectionService;
 
     /**
      * Common core method to build and process an order context.
@@ -261,6 +266,8 @@ public class OrderService {
         order.setTotalAmount(Math.max(0, totalAmount - discountAmount) + order.getDeliveryFee());
 
         Order savedOrder = orderRepository.save(order);
+
+        transporterSelectionService.applyTransporterToOrder(savedOrder, request, creator, ctx.getOrderSource());
 
         for (Long promoId : appliedPromotionIds) {
             salesPolicyService.recordPromotionUsage(promoId, receiver != null ? receiver.getId() : null, savedOrder.getId());
@@ -459,6 +466,7 @@ public class OrderService {
                         agencyCustomerAssignmentRepository.save(assignment);
                     });
             }
+            transporterSelectionService.incrementCompletedCount(order);
         } else if (("CANCELLED".equalsIgnoreCase(status) || "RETURNED".equalsIgnoreCase(status))
                 && !"CANCELLED".equalsIgnoreCase(oldStatus) && !"RETURNED".equalsIgnoreCase(oldStatus)) {
             // Restock items
@@ -628,6 +636,8 @@ public class OrderService {
         dto.setItems(order.getItems().stream()
                 .map(this::convertToItemDTO)
                 .collect(Collectors.toList()));
+
+        dto.setTransporter(transporterSelectionService.getOrderTransporter(order.getId()));
 
         return dto;
     }

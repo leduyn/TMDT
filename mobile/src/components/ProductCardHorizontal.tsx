@@ -68,6 +68,11 @@ export function ProductCardHorizontal({ product, onPress, onAddToCart, averageRa
               ) : null}
               <Text style={styles.price}>{formatPrice(displayPrice)}</Text>
             </View>
+            {product.tierPrices && product.tierPrices.length > 0 && (
+              <View style={styles.tierPill}>
+                <Text style={styles.tierPillText}>📦 Giá gói sỉ</Text>
+              </View>
+            )}
             <View style={styles.metaRow}>
               <View style={styles.ratingRow}>
                 {renderStar(averageRating)}
@@ -163,6 +168,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#9ca3af',
     textDecorationLine: 'line-through',
+  },
+  tierPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    marginBottom: 4,
+    borderWidth: 0.5,
+    borderColor: '#C7D2FE',
+  },
+  tierPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#4F46E5',
   },
   metaRow: {
     flexDirection: 'row',

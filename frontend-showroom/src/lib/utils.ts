@@ -1,3 +1,20 @@
+import type { ProductDTO } from '@/types'
+
+export function getBestPrice(product: ProductDTO): number {
+  if (product.tierPrices && product.tierPrices.length > 0) {
+    return product.tierPrices[0].price
+  }
+  return product.appliedPrice || product.basePrice
+}
+
+export function getPriceForQuantity(product: ProductDTO, quantity: number): number {
+  if (product.tierPrices && product.tierPrices.length > 0) {
+    const tier = product.tierPrices.find((t) => t.quantity === quantity)
+    if (tier) return tier.price
+  }
+  return product.appliedPrice || product.basePrice
+}
+
 export function formatPrice(price: number | null | undefined): string {
   if (price === null || price === undefined || price === -1) return 'Liên hệ'
   return price.toLocaleString('vi-VN') + '₫'

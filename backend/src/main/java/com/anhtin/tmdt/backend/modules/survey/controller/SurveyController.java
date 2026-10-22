@@ -8,7 +8,6 @@ import com.anhtin.tmdt.backend.modules.survey.dto.SurveyAssignmentStatsDTO;
 import com.anhtin.tmdt.backend.modules.survey.dto.SurveyReportDTO;
 import com.anhtin.tmdt.backend.modules.survey.dto.SurveyTemplateDTO;
 import com.anhtin.tmdt.backend.modules.survey.dto.SurveyAnswerInfoDTO;
-import com.anhtin.tmdt.backend.modules.survey.entity.SurveyAnswer;
 import com.anhtin.tmdt.backend.modules.survey.entity.SurveyAssignment;
 import com.anhtin.tmdt.backend.modules.survey.entity.SurveyContext;
 import com.anhtin.tmdt.backend.modules.survey.entity.SurveyQuestion;

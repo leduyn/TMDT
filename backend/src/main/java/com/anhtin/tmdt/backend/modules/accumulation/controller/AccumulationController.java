@@ -4,7 +4,6 @@ import com.anhtin.tmdt.backend.modules.accumulation.dto.AccumulationProgramDTO;
 import com.anhtin.tmdt.backend.modules.accumulation.dto.AccumulationProgramRequest;
 import com.anhtin.tmdt.backend.modules.accumulation.dto.AccumulationSummaryDTO;
 import com.anhtin.tmdt.backend.modules.accumulation.dto.AccumulationDebtDetailDTO;
-import com.anhtin.tmdt.backend.modules.accumulation.entity.AccumulationPayment;
 import com.anhtin.tmdt.backend.modules.accumulation.service.AccumulationProgramService;
 import com.anhtin.tmdt.backend.modules.common.dto.MessageResponse;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -4,7 +4,6 @@ import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyCustomerAssignmentRepository;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
 import com.anhtin.tmdt.backend.modules.common.service.SystemConfigService;
-import com.anhtin.tmdt.backend.modules.loyalty.dto.CertificateDTO;
 import com.anhtin.tmdt.backend.modules.loyalty.entity.*;
 import com.anhtin.tmdt.backend.modules.loyalty.repository.*;
 import com.anhtin.tmdt.backend.modules.order.repository.OrderRepository;
@@ -27,6 +26,7 @@ import java.util.*;
  *   - COMPLETED: khi đơn hàng hoàn thành
  */
 @Service
+@SuppressWarnings("null")
 public class GamificationRuleEngineService {
 
     // Config keys
@@ -60,8 +60,6 @@ public class GamificationRuleEngineService {
     @Autowired
     private SystemConfigService systemConfigService;
 
-    @Autowired
-    private AgencyRepository agencyRepository;
 
     @Autowired
     private AgencyCustomerAssignmentRepository assignmentRepository;
@@ -185,23 +183,16 @@ public class GamificationRuleEngineService {
             ctx.setVariable("totalEarned", lp.getTotalEarned());
             ctx.setVariable("levelNumber", lp.getLevelNumber());
 
-            Agency agency = null;
-            if (agency != null) {
-                ctx.setVariable("referralBuyers", assignmentRepository.countByAgencyId(agency.getId()));
-                ctx.setVariable("activeReferralBuyers", assignmentRepository.countActiveBuyersByAgencyId(agency.getId()));
-                ctx.setVariable("proxyOrders", orderRepository.countByAgencyId(agency.getId()));
-            } else {
-                ctx.setVariable("referralBuyers", 0L);
-                ctx.setVariable("activeReferralBuyers", 0L);
-                ctx.setVariable("proxyOrders", 0L);
-            }
+            ctx.setVariable("referralBuyers", 0L);
+            ctx.setVariable("activeReferralBuyers", 0L);
+            ctx.setVariable("proxyOrders", 0L);
 
             // Inject custom SpEL variables from spel_variables table
             try {
                 List<com.anhtin.tmdt.backend.modules.loyalty.entity.SpelVariable> customVars = spelVariableService.findActive();
                 for (com.anhtin.tmdt.backend.modules.loyalty.entity.SpelVariable sv : customVars) {
                     String varName = sv.getName().startsWith("#") ? sv.getName().substring(1) : sv.getName();
-                    Long agencyIdVal = agency != null ? agency.getId() : null;
+                    Long agencyIdVal = null;
                     Object result = spelVariableService.executeSql(sv.getGeneratedSql(), customer.getId(), agencyIdVal);
                     ctx.setVariable(varName, result);
                 }

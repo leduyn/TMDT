@@ -1,6 +1,5 @@
 package com.anhtin.tmdt.backend.modules.agency.dto;
 
-import jakarta.validation.constraints.NotBlank;
 
 public class UpgradeRequest {
 

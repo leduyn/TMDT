@@ -1,6 +1,5 @@
 package com.anhtin.tmdt.backend.modules.survey.service;
 
-import com.anhtin.tmdt.backend.modules.common.dto.MessageResponse;
 import com.anhtin.tmdt.backend.modules.survey.dto.QuestionReportDTO;
 import com.anhtin.tmdt.backend.modules.survey.dto.RuntimeAnswerRequest;
 import com.anhtin.tmdt.backend.modules.survey.dto.SurveyAssignmentDTO;
@@ -32,9 +31,7 @@ import com.anhtin.tmdt.backend.modules.product.repository.ProductRepository;
 import com.anhtin.tmdt.backend.modules.promotion.repository.PromotionRepository;
 import com.anhtin.tmdt.backend.modules.product.entity.Category;
 import com.anhtin.tmdt.backend.modules.product.entity.Product;
-import com.anhtin.tmdt.backend.modules.promotion.entity.Promotion;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyCategorySelectionRepository;
-import com.anhtin.tmdt.backend.modules.agency.entity.AgencyCategorySelection;
 import com.anhtin.tmdt.backend.modules.survey.dto.SurveyAnswerInfoDTO;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -47,6 +44,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class SurveyEngineService {
 
     @Autowired
@@ -61,8 +59,6 @@ public class SurveyEngineService {
     @Autowired
     private SurveyTemplateRepository templateRepository;
 
-    @Autowired
-    private SurveyTemplateQuestionRepository templateQuestionRepository;
 
     @Autowired
     private SurveyAssignmentRepository assignmentRepository;

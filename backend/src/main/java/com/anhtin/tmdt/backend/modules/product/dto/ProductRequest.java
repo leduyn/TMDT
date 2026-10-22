@@ -4,7 +4,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
 
 /**
  * Request DTO for creating or updating a product.
@@ -64,6 +63,8 @@ public class ProductRequest {
     private String feature1;
 
     private String feature2;
+
+    private List<TierPriceRequest> tierPrices;
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -129,4 +130,6 @@ public class ProductRequest {
     public void setFeature1(String feature1) { this.feature1 = feature1; }
     public String getFeature2() { return feature2; }
     public void setFeature2(String feature2) { this.feature2 = feature2; }
+    public List<TierPriceRequest> getTierPrices() { return tierPrices; }
+    public void setTierPrices(List<TierPriceRequest> tierPrices) { this.tierPrices = tierPrices; }
 }

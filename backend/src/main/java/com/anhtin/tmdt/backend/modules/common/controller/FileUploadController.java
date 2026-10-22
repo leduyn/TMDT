@@ -8,7 +8,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
-import com.anhtin.tmdt.backend.modules.product.entity.Brand;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

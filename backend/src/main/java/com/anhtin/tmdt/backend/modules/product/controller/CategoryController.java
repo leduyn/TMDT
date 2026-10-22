@@ -21,13 +21,11 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.Map;
-import com.anhtin.tmdt.backend.modules.product.entity.Category;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/categories")
+@SuppressWarnings("null")
 public class CategoryController {
 
     @Autowired

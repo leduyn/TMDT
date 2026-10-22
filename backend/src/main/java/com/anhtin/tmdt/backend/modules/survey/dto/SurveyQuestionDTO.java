@@ -1,8 +1,6 @@
 package com.anhtin.tmdt.backend.modules.survey.dto;
 
-import com.anhtin.tmdt.backend.modules.survey.entity.QuestionType;
 import com.anhtin.tmdt.backend.modules.survey.entity.SurveyQuestion;
-import com.anhtin.tmdt.backend.modules.survey.entity.SurveyStatus;
 import com.anhtin.tmdt.backend.modules.survey.entity.SurveyOption;
 
 import java.util.List;

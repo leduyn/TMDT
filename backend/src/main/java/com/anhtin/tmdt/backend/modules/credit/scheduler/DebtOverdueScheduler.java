@@ -17,9 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 @Component
+@SuppressWarnings("null")
 public class DebtOverdueScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(DebtOverdueScheduler.class);

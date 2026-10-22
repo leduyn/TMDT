@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
+@SuppressWarnings("null")
 public class CreditService {
 
     @Autowired
@@ -35,8 +36,6 @@ public class CreditService {
     private CreditLedgerRepository creditLedgerRepository;
     @Autowired
     private OrderRepository orderRepository;
-    @Autowired
-    private AgencyCustomerAssignmentRepository agencyCustomerAssignmentRepository;
     @Autowired
     private com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository agencyRepository;
     @Autowired
@@ -324,7 +323,7 @@ public class CreditService {
         }
 
         // Check activation: if cumulative payments >= deposit amount, activate agency
-        if (contract.getPaidAmount() >= contract.getDepositAmount() && !agency.isActive()) {
+        if (agency != null && contract.getPaidAmount() >= contract.getDepositAmount() && !agency.isActive()) {
             agency.setActive(true);
             agency.setStatus(com.anhtin.tmdt.backend.modules.agency.entity.AgencyStatus.APPROVED);
             agencyRepository.save(agency);

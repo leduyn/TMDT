@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 
 @Service
+@SuppressWarnings("null")
 public class AddressService {
 
     @Autowired private AddressConverter addressConverter;

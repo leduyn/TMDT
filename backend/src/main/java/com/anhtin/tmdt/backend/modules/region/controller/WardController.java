@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/wards")
 @CrossOrigin(origins = "*")
+@SuppressWarnings("null")
 public class WardController {
 
     @Autowired

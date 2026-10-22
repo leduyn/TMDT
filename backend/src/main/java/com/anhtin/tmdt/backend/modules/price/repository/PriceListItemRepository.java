@@ -11,7 +11,6 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
-import com.anhtin.tmdt.backend.modules.price.entity.PriceList;
 
 @Repository
 public interface PriceListItemRepository extends JpaRepository<PriceListItem, Long> {

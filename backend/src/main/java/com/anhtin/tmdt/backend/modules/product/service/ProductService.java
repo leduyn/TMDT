@@ -17,8 +17,6 @@ import java.util.*;
 import java.util.stream.Collectors;
 import com.anhtin.tmdt.backend.modules.product.repository.CategoryRepository;
 import com.anhtin.tmdt.backend.modules.product.repository.BrandRepository;
-import com.anhtin.tmdt.backend.modules.product.entity.ProductAttributeValue;
-import com.anhtin.tmdt.backend.modules.product.entity.AttributeValue;
 import com.anhtin.tmdt.backend.modules.price.service.PriceListService;
 import com.anhtin.tmdt.backend.modules.common.service.SystemConfigService;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyProductPriceHistoryRepository;
@@ -28,18 +26,20 @@ import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
 import com.anhtin.tmdt.backend.modules.salespolicy.dto.ProductPolicyPreviewDTO;
 import com.anhtin.tmdt.backend.modules.salespolicy.service.SalesPolicyService;
 import com.anhtin.tmdt.backend.modules.product.repository.ProductAttributeValueRepository;
-import com.anhtin.tmdt.backend.modules.product.entity.Brand;
 import com.anhtin.tmdt.backend.modules.product.repository.ProductImageRepository;
 import com.anhtin.tmdt.backend.modules.product.repository.AttributeValueRepository;
 import com.anhtin.tmdt.backend.modules.product.repository.ProductTypeRepository;
 import com.anhtin.tmdt.backend.modules.product.repository.ProductRepository;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 @Service
+@SuppressWarnings("null")
 public class ProductService {
 
     @Autowired
     private ProductRepository productRepository;
+
+    @Autowired
+    private ProductTierPriceService tierPriceService;
 
     @Autowired
     private CategoryRepository categoryRepository;
@@ -282,6 +282,8 @@ public class ProductService {
 
         boolean eligible = salesPolicyService.isAgencyEligibleForRetailPrice(product, agency, priceForPolicy);
         dto.setRetailPriceEligible(eligible);
+
+        dto.setTierPrices(tierPriceService.getTierPrices(id));
 
         return dto;
     }

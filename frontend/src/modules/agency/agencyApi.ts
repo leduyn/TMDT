@@ -8,6 +8,7 @@ export interface AgencyDTO {
   taxCode?: string;
   shippingAddress?: string;
   billingAddress?: string;
+  address?: string;
   receiverName?: string;
   receiverPhone?: string;
   nickname?: string;

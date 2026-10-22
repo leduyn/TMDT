@@ -5,7 +5,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
-import com.anhtin.tmdt.backend.modules.product.entity.Category;
 
 @Repository
 public interface CommissionConfigRepository extends JpaRepository<CommissionConfig, Long> {

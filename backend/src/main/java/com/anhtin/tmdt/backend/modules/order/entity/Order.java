@@ -8,6 +8,7 @@ import java.util.List;
 import com.anhtin.tmdt.backend.modules.customer.entity.Customer;
 import com.anhtin.tmdt.backend.modules.user.entity.User;
 import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
+import com.anhtin.tmdt.backend.modules.transporter.entity.Trip;
 
 @Entity
 @Table(name = "orders")
@@ -84,6 +85,10 @@ public class Order {
 
     @Column(name = "desired_delivery_date")
     private LocalDateTime desiredDeliveryDate;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "trip_id")
+    private Trip trip;
 
     @Column(name = "cancel_reason")
     private String cancelReason;

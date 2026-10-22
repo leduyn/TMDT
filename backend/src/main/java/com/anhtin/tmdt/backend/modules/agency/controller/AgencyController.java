@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/api/agencies")
 @CrossOrigin(origins = "*")
+@SuppressWarnings("null")
 public class AgencyController {
 
     @Autowired

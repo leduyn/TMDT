@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/agency-staff")
+@SuppressWarnings("null")
 public class AgencyStaffController {
 
     @Autowired

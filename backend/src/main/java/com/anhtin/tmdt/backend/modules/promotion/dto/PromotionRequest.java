@@ -3,8 +3,6 @@ package com.anhtin.tmdt.backend.modules.promotion.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
-import com.anhtin.tmdt.backend.modules.promotion.entity.Promotion;
-import com.anhtin.tmdt.backend.modules.promotion.entity.DiscountType;
 
 public class PromotionRequest {
     @NotBlank

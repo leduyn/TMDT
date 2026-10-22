@@ -9,7 +9,6 @@ import lombok.Setter;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.stream.Collectors;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
 
 @Getter
 @Setter

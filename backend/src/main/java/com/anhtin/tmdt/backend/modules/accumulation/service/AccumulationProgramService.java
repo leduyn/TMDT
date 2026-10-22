@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class AccumulationProgramService {
 
     @Autowired
@@ -511,9 +512,7 @@ public class AccumulationProgramService {
                     double valueInTier = Math.min(remaining, tierRange);
 
                     if (valueInTier > 0) {
-                        boolean isLast = (i == sortedTiers.size() - 1);
                         boolean isReached = remaining <= tierRange;
-                        boolean isCurrentTier = !isReached;
 
                         TierProgressDTO dto = new TierProgressDTO();
                         dto.setTierIndex(i);
@@ -637,9 +636,6 @@ public class AccumulationProgramService {
         int fullyPaidCount = (int) allDebts.stream().filter(d -> d.getRemainingToCollect() == null || d.getRemainingToCollect() <= 0).count();
         int unpaidCount = totalOrders - fullyPaidCount;
 
-        List<Long> agencyIds = program.getAgencies().stream()
-                .map(a -> a.getId())
-                .collect(Collectors.toList());
 
         java.util.Map<Long, Double> debtByAgency = new java.util.HashMap<>();
         java.util.Map<Long, Double> paidByAgency = new java.util.HashMap<>();

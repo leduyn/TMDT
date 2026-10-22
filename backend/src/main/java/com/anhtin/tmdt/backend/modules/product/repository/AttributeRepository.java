@@ -5,7 +5,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
 
 @Repository
 public interface AttributeRepository extends JpaRepository<Attribute, Long> {

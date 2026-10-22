@@ -6,18 +6,22 @@ const statusColors: Record<OrderStatus, string> = {
   NEW: '#3b82f6',
   PENDING: '#f59e0b',
   PROCESSING: '#8b5cf6',
+  SHIPPING: '#0ea5e9',
   COMPLETED: '#10b981',
   CANCELLED: '#ef4444',
   PENDING_PAYMENT: '#f97316',
+  RETURNED: '#f97316',
 };
 
 const statusLabels: Record<OrderStatus, string> = {
   NEW: 'Mới',
   PENDING: 'Chờ xử lý',
   PROCESSING: 'Đang xử lý',
+  SHIPPING: 'Đang giao',
   COMPLETED: 'Hoàn thành',
   CANCELLED: 'Đã hủy',
   PENDING_PAYMENT: 'Chờ thanh toán',
+  RETURNED: 'Đã trả hàng',
 };
 
 interface Props {

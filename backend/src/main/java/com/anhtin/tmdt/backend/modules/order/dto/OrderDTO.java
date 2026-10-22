@@ -2,8 +2,7 @@ package com.anhtin.tmdt.backend.modules.order.dto;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.order.entity.Order;
-import com.anhtin.tmdt.backend.modules.order.entity.OrderType;
+import com.anhtin.tmdt.backend.modules.transporter.dto.OrderTransporterDTO;
 
 public class OrderDTO {
     private Long id;
@@ -33,6 +32,7 @@ public class OrderDTO {
     private String invoiceAddress;
     private String customerStatus;
     private LocalDateTime desiredDeliveryDate;
+    private OrderTransporterDTO transporter;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -88,4 +88,6 @@ public class OrderDTO {
     public void setCustomerStatus(String customerStatus) { this.customerStatus = customerStatus; }
     public LocalDateTime getDesiredDeliveryDate() { return desiredDeliveryDate; }
     public void setDesiredDeliveryDate(LocalDateTime desiredDeliveryDate) { this.desiredDeliveryDate = desiredDeliveryDate; }
+    public OrderTransporterDTO getTransporter() { return transporter; }
+    public void setTransporter(OrderTransporterDTO transporter) { this.transporter = transporter; }
 }

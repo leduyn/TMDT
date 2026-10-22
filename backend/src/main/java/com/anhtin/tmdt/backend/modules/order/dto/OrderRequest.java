@@ -1,8 +1,6 @@
 package com.anhtin.tmdt.backend.modules.order.dto;
 
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.order.entity.Order;
-import com.anhtin.tmdt.backend.modules.order.entity.OrderType;
 
 public class OrderRequest {
     private Long agencyId;
@@ -21,6 +19,10 @@ public class OrderRequest {
     private String invoiceTaxCode;
     private String invoiceAddress;
     private String desiredDeliveryDate;
+    private Long transporterId;
+    private Long transporterRouteId;
+    private Long vehicleId;
+    private Long driverId;
 
     public static class NewCustomerInfo {
         private String name;
@@ -84,4 +86,12 @@ public class OrderRequest {
     public void setInvoiceAddress(String invoiceAddress) { this.invoiceAddress = invoiceAddress; }
     public String getDesiredDeliveryDate() { return desiredDeliveryDate; }
     public void setDesiredDeliveryDate(String desiredDeliveryDate) { this.desiredDeliveryDate = desiredDeliveryDate; }
+    public Long getTransporterId() { return transporterId; }
+    public void setTransporterId(Long transporterId) { this.transporterId = transporterId; }
+    public Long getTransporterRouteId() { return transporterRouteId; }
+    public void setTransporterRouteId(Long transporterRouteId) { this.transporterRouteId = transporterRouteId; }
+    public Long getVehicleId() { return vehicleId; }
+    public void setVehicleId(Long vehicleId) { this.vehicleId = vehicleId; }
+    public Long getDriverId() { return driverId; }
+    public void setDriverId(Long driverId) { this.driverId = driverId; }
 }

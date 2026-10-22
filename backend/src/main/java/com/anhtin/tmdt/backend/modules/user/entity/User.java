@@ -3,7 +3,6 @@ package com.anhtin.tmdt.backend.modules.user.entity;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import com.anhtin.tmdt.backend.modules.customer.entity.CustomerGroup;
-import com.anhtin.tmdt.backend.modules.agency.entity.AgencyCustomerAssignment;
 
 @Entity
 @Table(name = "users")

@@ -11,6 +11,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/provinces")
 @CrossOrigin(origins = "*")
+@SuppressWarnings("null")
 public class ProvinceController {
 
     @Autowired

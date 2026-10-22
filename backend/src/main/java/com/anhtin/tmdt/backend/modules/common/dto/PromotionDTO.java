@@ -4,7 +4,6 @@ import com.anhtin.tmdt.backend.modules.promotion.entity.Promotion;
 import lombok.Getter;
 import lombok.Setter;
 import java.time.LocalDateTime;
-import com.anhtin.tmdt.backend.modules.promotion.entity.DiscountType;
 
 @Getter
 @Setter

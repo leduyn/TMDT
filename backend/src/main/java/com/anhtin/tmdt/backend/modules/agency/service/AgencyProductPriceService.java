@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Collections;
 import java.util.stream.Collectors;
 import java.time.LocalDateTime;
 import java.io.ByteArrayInputStream;
@@ -33,6 +32,7 @@ import com.anhtin.tmdt.backend.modules.price.entity.PriceList;
 import com.anhtin.tmdt.backend.modules.common.service.SystemConfigService;
 
 @Service
+@SuppressWarnings("null")
 public class AgencyProductPriceService {
 
     @Autowired
@@ -249,7 +249,7 @@ public class AgencyProductPriceService {
 
     public ByteArrayInputStream exportPricesToExcel(Long agencyId) {
         List<AgencyProductPriceDTO> prices = getPricesForAgency(agencyId, null);
-        Agency agency = agencyRepository.findById(agencyId).orElseThrow(() -> new RuntimeException("Agency not found"));
+        agencyRepository.findById(agencyId).orElseThrow(() -> new RuntimeException("Agency not found"));
 
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Prices");

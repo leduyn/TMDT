@@ -9,8 +9,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useBuyer } from '../../context/BuyerContext';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
-import type { ProductDTO } from '../../types';
-import { resolveImageUrl, formatPrice } from '../../utils';
+import type { ProductDTO, ProductTierPriceDTO } from '../../types';
+import { resolveImageUrl, formatPrice, calculateProductPrice } from '../../utils';
 
 const { width } = Dimensions.get('window');
 
@@ -23,13 +23,15 @@ export function ProductDetailScreen({ route, navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [activeProductId, setActiveProductId] = useState<number>(productId);
   
-  // Selected Variations
+  // Selected Variations & Tiers
   const [qty, setQty] = useState(1);
+  const [tierPrices, setTierPrices] = useState<ProductTierPriceDTO[]>([]);
+  const [selectedTier, setSelectedTier] = useState<ProductTierPriceDTO | null>(null);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
 
   const [activeTab, setActiveTab] = useState(0);
 
-  const stripHtml = (html: string) => html.replace(/<[^>]*>/g, '').trim();
+  const stripHtml = (html: string | undefined | null) => (html || '').replace(/<[^>]*>/g, '').trim();
 
   const hasContent = (val: string | undefined | null) => val && stripHtml(val).length > 0;
 
@@ -43,6 +45,9 @@ export function ProductDetailScreen({ route, navigation }: any) {
       setProduct(null);
       setActiveProductId(productId);
       setActiveTab(0);
+      setTierPrices([]);
+      setSelectedTier(null);
+      setQty(1);
     }
   }, [productId]);
 
@@ -56,13 +61,21 @@ export function ProductDetailScreen({ route, navigation }: any) {
     }
     try {
       const customerId = selectedCustomer?.id;
-      const [prodData, attrData, allAttrs] = await Promise.all([
+      const [prodData, attrData, allAttrs, fetchedTiers] = await Promise.all([
         productApi.getById(activeProductId, agencyId ?? undefined, customerId),
         facetedSearchApi.getProductAttributes(activeProductId).catch(() => []),
-        attributeApi.getAll().catch(() => [])
+        attributeApi.getAll().catch(() => []),
+        productApi.getTierPrices(activeProductId).catch(() => []),
       ]);
 
-      setProduct(prodData);
+      const rawTiers = (fetchedTiers && fetchedTiers.length > 0)
+        ? fetchedTiers
+        : (prodData.tierPrices || []);
+      const sortedTiers = [...rawTiers].sort((a: any, b: any) => a.quantity - b.quantity);
+      setTierPrices(sortedTiers);
+
+      const enrichedProduct = { ...prodData, tierPrices: sortedTiers };
+      setProduct(enrichedProduct);
       
       // Update header options
       navigation.setOptions({
@@ -187,11 +200,34 @@ export function ProductDetailScreen({ route, navigation }: any) {
     } catch {}
   };
 
+  const handleSelectTier = (tier: ProductTierPriceDTO) => {
+    if (selectedTier?.quantity === tier.quantity) {
+      setSelectedTier(null);
+      setQty(product?.minPurchaseQuantity || 1);
+    } else {
+      setSelectedTier(tier);
+      setQty(tier.quantity);
+    }
+  };
+
+  const handleQtyChange = (newQty: number) => {
+    const min = product?.minPurchaseQuantity || 1;
+    const clamped = Math.max(min, newQty);
+    setQty(clamped);
+    const matching = tierPrices.find(t => t.quantity === clamped);
+    setSelectedTier(matching || null);
+  };
+
   const handleAddToCart = () => {
     if (!product) return;
     addItem(product, qty);
-    Alert.alert('Đã thêm', `Đã thêm ${qty} ${product.unit || 'sản phẩm'} vào giỏ hàng`, [
-      { text: 'Tiếp tục mua' },
+    const activeTier = tierPrices.find(t => t.quantity === qty) || selectedTier;
+    const msg = activeTier
+      ? `Đã thêm gói ${activeTier.quantity} ${product.unit || 'sản phẩm'} (${formatPrice(activeTier.price)}) vào giỏ hàng`
+      : `Đã thêm ${qty} ${product.unit || 'sản phẩm'} vào giỏ hàng`;
+
+    Alert.alert('Đã thêm vào giỏ', msg, [
+      { text: 'Tiếp tục xem' },
       { text: 'Xem giỏ hàng', onPress: () => navigation.navigate('MainTabs', { screen: 'Cart' }) },
     ]);
   };
@@ -214,6 +250,7 @@ export function ProductDetailScreen({ route, navigation }: any) {
     );
   }
 
+  const activeTier = tierPrices.find(t => t.quantity === qty) || selectedTier;
   const price = product.appliedPrice ?? product.price;
   const oldPrice = product.oldAppliedPrice;
   const isContactPrice = price === null || price === undefined || price === -1;
@@ -283,22 +320,139 @@ export function ProductDetailScreen({ route, navigation }: any) {
         {/* B2B Pricing Card */}
         <View style={styles.priceCard}>
           <View style={styles.priceRow}>
-            <Text style={styles.price}>{formatPrice(price)}</Text>
-            {hasDiscount && (
-              <Text style={styles.oldPrice}>{oldPrice.toLocaleString('vi-VN')}đ</Text>
+            <Text style={styles.price}>
+              {activeTier ? formatPrice(activeTier.price) : formatPrice(price)}
+            </Text>
+            {activeTier ? (
+              <Text style={styles.tierUnitPriceNote}>
+                (~{formatPrice(Math.round(activeTier.price / activeTier.quantity))}/{product.unit || 'cái'})
+              </Text>
+            ) : (
+              hasDiscount && (
+                <Text style={styles.oldPrice}>{oldPrice.toLocaleString('vi-VN')}đ</Text>
+              )
             )}
           </View>
           <View style={styles.priceTagRow}>
-            <View style={styles.priceTagBadge}>
-              <Text style={styles.priceTagBadgeText}>
-                {product.appliedPriceListName ? product.appliedPriceListName.toUpperCase() : 'GIÁ ĐẠI LÝ PLATINUM'}
+            <View style={[styles.priceTagBadge, activeTier && styles.tierActivePriceBadge]}>
+              <Text style={[styles.priceTagBadgeText, activeTier && styles.tierActivePriceBadgeText]}>
+                {activeTier
+                  ? `GÓI ${activeTier.quantity} ${product.unit ? product.unit.toUpperCase() : 'CÁI'}`
+                  : (product.appliedPriceListName ? product.appliedPriceListName.toUpperCase() : 'GIÁ ĐẠI LÝ PLATINUM')}
               </Text>
             </View>
-            {priceSaving > 0 && (
+            {activeTier && (price * activeTier.quantity > activeTier.price) && (
+              <Text style={styles.saveNoteText}>
+                Tiết kiệm {formatPrice(price * activeTier.quantity - activeTier.price)}
+              </Text>
+            )}
+            {!activeTier && priceSaving > 0 && (
               <Text style={styles.saveNoteText}>Tiết kiệm thêm {priceSaving.toLocaleString('vi-VN')}đ</Text>
             )}
           </View>
         </View>
+
+        {/* B2B Tier Pricing (Bảng giá gói cố định) */}
+        {tierPrices.length > 0 && (
+          <View style={styles.tierSection}>
+            <View style={styles.tierHeader}>
+              <View style={styles.tierTitleRow}>
+                <Ionicons name="cube" size={18} color={Colors.primary} />
+                <Text style={styles.tierSectionTitle}>Bảng giá gói cố định</Text>
+                <View style={styles.b2bTag}>
+                  <Text style={styles.b2bTagText}>GIÁ SỈ</Text>
+                </View>
+              </View>
+              <Text style={styles.tierSubtitle}>
+                Chọn gói số lượng để hưởng giá chiết khấu ưu đãi
+              </Text>
+            </View>
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tierScrollContent}>
+              {tierPrices.map((tier) => {
+                const isSelected = (activeTier?.quantity === tier.quantity) || (qty === tier.quantity);
+                const unitPrice = Math.round(tier.price / tier.quantity);
+                const regularTotal = (product.appliedPrice ?? product.price ?? 0) * tier.quantity;
+                const savings = regularTotal > tier.price ? regularTotal - tier.price : 0;
+                const savingsPercent = regularTotal > tier.price
+                  ? Math.round(((regularTotal - tier.price) / regularTotal) * 100)
+                  : 0;
+
+                return (
+                  <TouchableOpacity
+                    key={tier.quantity}
+                    style={[
+                      styles.tierCard,
+                      isSelected && styles.tierCardActive
+                    ]}
+                    onPress={() => handleSelectTier(tier)}
+                    activeOpacity={0.8}
+                  >
+                    {isSelected && (
+                      <View style={styles.tierSelectedCheck}>
+                        <Ionicons name="checkmark" size={12} color={Colors.white} />
+                      </View>
+                    )}
+                    {savingsPercent > 0 && (
+                      <View style={styles.tierDiscountBadge}>
+                        <Text style={styles.tierDiscountText}>-{savingsPercent}%</Text>
+                      </View>
+                    )}
+
+                    <Text style={[styles.tierQtyText, isSelected && styles.tierQtyTextActive]}>
+                      Gói {tier.quantity} {product.unit || 'cái'}
+                    </Text>
+
+                    <Text style={[styles.tierPriceText, isSelected && styles.tierPriceTextActive]}>
+                      {formatPrice(tier.price)}
+                    </Text>
+
+                    <Text style={styles.tierUnitText}>
+                      ~{formatPrice(unitPrice)}/{product.unit || 'cái'}
+                    </Text>
+
+                    {savings > 0 && (
+                      <Text style={styles.tierSavingsNote}>
+                        Tiết kiệm {formatPrice(savings)}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {/* Smart Upsell / Active banner */}
+            {(() => {
+              const matchingTier = tierPrices.find(t => t.quantity === qty);
+              if (matchingTier) {
+                return (
+                  <View style={styles.tierActiveBanner}>
+                    <Ionicons name="checkmark-circle" size={16} color="#10B981" />
+                    <Text style={styles.tierActiveBannerText}>
+                      Đang chọn gói {matchingTier.quantity} {product.unit || 'cái'} ({formatPrice(matchingTier.price)})
+                    </Text>
+                  </View>
+                );
+              }
+              const nextTier = tierPrices.find(t => t.quantity > qty);
+              if (nextTier) {
+                const diff = nextTier.quantity - qty;
+                return (
+                  <TouchableOpacity
+                    style={styles.tierUpsellBanner}
+                    onPress={() => handleSelectTier(nextTier)}
+                  >
+                    <Ionicons name="flash" size={15} color="#D97706" />
+                    <Text style={styles.tierUpsellBannerText}>
+                      Mua thêm <Text style={{ fontWeight: '700' }}>{diff} {product.unit || 'cái'}</Text> để nhận giá gói {nextTier.quantity} cái ({formatPrice(nextTier.price)})!
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }
+              return null;
+            })()}
+          </View>
+        )}
 
         {/* Dynamic Attribute Variations Selectors */}
         {Object.entries(availableAttributes).map(([attrName, values]) => {
@@ -349,13 +503,21 @@ export function ProductDetailScreen({ route, navigation }: any) {
 
         {/* Quantity Controls Section */}
         <View style={[styles.section, styles.qtySection]}>
-          <Text style={styles.qtyLabel}>Số lượng đặt hàng ({product.unit || 'chiếc'})</Text>
+          <View style={styles.qtyHeaderRow}>
+            <Text style={styles.qtyLabel}>Số lượng đặt hàng ({product.unit || 'chiếc'})</Text>
+            {activeTier && (
+              <View style={styles.activeTierQtyPill}>
+                <Ionicons name="cube-outline" size={12} color="#4F46E5" />
+                <Text style={styles.activeTierQtyPillText}>Khớp gói {activeTier.quantity} {product.unit || 'cái'}</Text>
+              </View>
+            )}
+          </View>
           <View style={styles.qtyControls}>
-            <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty(Math.max(minQty, qty - 1))}>
+            <TouchableOpacity style={styles.qtyBtn} onPress={() => handleQtyChange(qty - 1)}>
               <Ionicons name="remove" size={18} color={Colors.textPrimary} />
             </TouchableOpacity>
             <Text style={styles.qtyValue}>{qty}</Text>
-            <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty(qty + 1)}>
+            <TouchableOpacity style={styles.qtyBtn} onPress={() => handleQtyChange(qty + 1)}>
               <Ionicons name="add" size={18} color={Colors.textPrimary} />
             </TouchableOpacity>
           </View>
@@ -509,10 +671,14 @@ export function ProductDetailScreen({ route, navigation }: any) {
           <>
             <TouchableOpacity style={styles.addCartBtn} onPress={handleAddToCart}>
               <Ionicons name="cart-outline" size={20} color={Colors.primary} />
-              <Text style={styles.addCartBtnText}>Thêm giỏ hàng</Text>
+              <Text style={styles.addCartBtnText}>
+                {activeTier ? `Thêm gói ${activeTier.quantity}` : 'Thêm giỏ hàng'}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.buyNowBtn} onPress={handleBuyNow}>
-              <Text style={styles.buyNowBtnText}>Mua ngay</Text>
+              <Text style={styles.buyNowBtnText}>
+                {activeTier ? `Mua gói (${formatPrice(activeTier.price)})` : 'Mua ngay'}
+              </Text>
             </TouchableOpacity>
           </>
         )}
@@ -706,6 +872,190 @@ const styles = StyleSheet.create({
   saveNoteText: {
     fontSize: FontSize.sm,
     color: Colors.textSecondary,
+  },
+  tierUnitPriceNote: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    fontWeight: FontWeight.medium,
+  },
+  tierActivePriceBadge: {
+    backgroundColor: '#EEF2FF',
+    borderColor: '#C7D2FE',
+    borderWidth: 1,
+  },
+  tierActivePriceBadgeText: {
+    color: '#4F46E5',
+    fontWeight: FontWeight.bold,
+  },
+  tierSection: {
+    backgroundColor: Colors.white,
+    paddingVertical: Spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    marginBottom: Spacing.md,
+  },
+  tierHeader: {
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+  },
+  tierTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  tierSectionTitle: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+  },
+  b2bTag: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.xs,
+    marginLeft: 6,
+  },
+  b2bTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#D97706',
+  },
+  tierSubtitle: {
+    fontSize: FontSize.xs,
+    color: Colors.textTertiary,
+    marginTop: 2,
+  },
+  tierScrollContent: {
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: Spacing.xs,
+  },
+  tierCard: {
+    width: 140,
+    backgroundColor: '#F8FAFC',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    position: 'relative',
+    ...Shadow.sm,
+  },
+  tierCardActive: {
+    borderColor: '#4F46E5',
+    backgroundColor: '#EEF2FF',
+    ...Shadow.sm,
+  },
+  tierSelectedCheck: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#4F46E5',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tierDiscountBadge: {
+    position: 'absolute',
+    top: -8,
+    left: 8,
+    backgroundColor: '#EF4444',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  tierDiscountText: {
+    color: Colors.white,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  tierQtyText: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+    marginTop: 4,
+  },
+  tierQtyTextActive: {
+    color: '#4F46E5',
+  },
+  tierPriceText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.extrabold,
+    color: Colors.error,
+    marginTop: 4,
+  },
+  tierPriceTextActive: {
+    color: '#4F46E5',
+  },
+  tierUnitText: {
+    fontSize: 11,
+    color: Colors.textTertiary,
+    marginTop: 2,
+  },
+  tierSavingsNote: {
+    fontSize: 10,
+    color: '#059669',
+    fontWeight: FontWeight.bold,
+    marginTop: 4,
+  },
+  tierActiveBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    padding: Spacing.sm,
+    backgroundColor: '#ECFDF5',
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  tierActiveBannerText: {
+    fontSize: FontSize.xs,
+    color: '#065F46',
+    fontWeight: FontWeight.semibold,
+    flex: 1,
+  },
+  tierUpsellBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    padding: Spacing.sm,
+    backgroundColor: '#FFFBEB',
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  tierUpsellBannerText: {
+    fontSize: FontSize.xs,
+    color: '#92400E',
+    fontWeight: FontWeight.medium,
+    flex: 1,
+  },
+  qtyHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
+  activeTierQtyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  activeTierQtyPillText: {
+    fontSize: 11,
+    fontWeight: FontWeight.bold,
+    color: '#4F46E5',
   },
   section: {
     backgroundColor: Colors.white,

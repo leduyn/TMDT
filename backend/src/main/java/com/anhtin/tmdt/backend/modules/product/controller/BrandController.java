@@ -20,12 +20,11 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.product.entity.Brand;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/brands")
+@SuppressWarnings("null")
 public class BrandController {
 
     @Autowired

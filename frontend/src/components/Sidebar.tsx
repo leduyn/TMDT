@@ -29,7 +29,8 @@ import {
   BookOpen,
   Target,
   ArrowUpDown,
-  Menu as MenuIcon
+  Menu as MenuIcon,
+  Truck
 } from 'lucide-react';
 import * as Icons from 'lucide-react';
 
@@ -184,6 +185,7 @@ export default function Sidebar() {
         { label: 'Khách hàng', href: '/agencies', icon: Building2, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Người mua', href: '/customers', icon: Users, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Người mua của tôi', href: '/my-customers', icon: Users, roles: ['ROLE_AGENCY'] },
+        { label: 'Chành xe', href: '/transporters', icon: Truck, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Yêu cầu nâng cấp', href: '/admin/customer-upgrade', icon: ArrowUpDown, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Điều khoản nâng cấp', href: '/admin/terms/customer-upgrade', icon: FileText, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
       ],

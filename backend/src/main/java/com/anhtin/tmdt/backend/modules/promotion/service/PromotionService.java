@@ -6,7 +6,6 @@ import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
 import com.anhtin.tmdt.backend.modules.promotion.repository.PromotionRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.lang.NonNull;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -16,9 +15,9 @@ import com.anhtin.tmdt.backend.modules.promotion.entity.Promotion;
 import com.anhtin.tmdt.backend.modules.promotion.entity.PromotionStatus;
 import com.anhtin.tmdt.backend.modules.promotion.entity.DiscountType;
 import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 @Service
+@SuppressWarnings("null")
 public class PromotionService {
 
     @Autowired

@@ -18,7 +18,6 @@ import com.anhtin.tmdt.backend.modules.product.entity.Product;
 import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 import com.anhtin.tmdt.backend.modules.user.repository.UserRepository;
 import com.anhtin.tmdt.backend.modules.product.entity.ProductReview;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 @Service
 public class ReviewService {

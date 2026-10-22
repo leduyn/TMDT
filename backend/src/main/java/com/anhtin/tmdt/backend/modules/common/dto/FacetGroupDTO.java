@@ -1,7 +1,6 @@
 package com.anhtin.tmdt.backend.modules.common.dto;
 
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.product.entity.Attribute;
 
 /**
  * Một nhóm facet, đại diện cho một attribute và danh sách giá trị kèm count.

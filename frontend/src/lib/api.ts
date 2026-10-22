@@ -18,3 +18,4 @@ export * from '../modules/guide/guideApi';
 export * from '../modules/guide/guideTargetApi';
 export * from '../modules/upgrade/upgradeApi';
 export * from '../modules/address/addressApi';
+export * from '../modules/transporter/transporterApi';

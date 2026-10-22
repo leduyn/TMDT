@@ -11,9 +11,6 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 import com.anhtin.tmdt.backend.modules.common.dto.FacetedSearchResponse;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
-import com.anhtin.tmdt.backend.modules.product.entity.Attribute;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 import com.anhtin.tmdt.backend.modules.common.dto.AttributeValueDTO;
 import com.anhtin.tmdt.backend.modules.common.dto.AttributeDTO;
 

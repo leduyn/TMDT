@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { productApi, facetedSearchApi, attributeApi, ProductDTO, AttributeValueDTO, ProductPolicyPreviewDTO, PolicyEffectDTO, PriceFlowDetailsDTO } from '@/lib/api';
+import { productApi, facetedSearchApi, attributeApi, ProductDTO, ProductTierPriceDTO, AttributeValueDTO, ProductPolicyPreviewDTO, PolicyEffectDTO, PriceFlowDetailsDTO } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
-import { resolveImageUrl } from '@/lib/utils';
+import { useCart } from '@/context/CartContext';
+import { resolveImageUrl, calculateProductPrice } from '@/lib/utils';
 import Link from 'next/link';
 
 interface EnrichedAttributeValue extends AttributeValueDTO {
@@ -35,7 +36,11 @@ export default function ProductDetailPage() {
   const [resolvedPrice, setResolvedPrice] = useState<number | null>(null);
   const [agencyId, setAgencyId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'DESCRIPTION' | 'MANUAL' | 'SPECIFICATIONS'>('DESCRIPTION');
+  const [tierPrices, setTierPrices] = useState<ProductTierPriceDTO[]>([]);
+  const [selectedTierQty, setSelectedTierQty] = useState<number | null>(null);
+  const [qty, setQty] = useState(1);
   const { user, isStaff, canViewPrices, canViewPromotions } = useAuth();
+  const { addToCart } = useCart();
   const isCompanyAdmin = user?.roles.some(r => ['ROLE_COMPANY', 'ROLE_ADMIN'].includes(r));
   const priceHidden = isStaff && !canViewPrices;
 
@@ -69,13 +74,21 @@ export default function ProductDetailPage() {
           setAgencyId(currentAgencyId);
         }
 
-        const [prodData, attrData, allAttrs] = await Promise.all([
+        const [prodData, attrData, allAttrs, fetchedTiers] = await Promise.all([
           productApi.getById(activeProductId, currentAgencyId),
           facetedSearchApi.getProductAttributes(activeProductId).catch(() => []),
-          attributeApi.getAll().catch(() => [])
+          attributeApi.getAll().catch(() => []),
+          productApi.getTierPrices(activeProductId).catch(() => [] as ProductTierPriceDTO[])
         ]);
 
-        handleProductData(prodData, attrData, allAttrs, currentAgencyId);
+        const rawTiers = (fetchedTiers && fetchedTiers.length > 0)
+          ? fetchedTiers
+          : (prodData.tierPrices || []);
+        const sortedTiers = [...rawTiers].sort((a, b) => a.quantity - b.quantity);
+        setTierPrices(sortedTiers);
+
+        const fullProdData = { ...prodData, tierPrices: sortedTiers };
+        handleProductData(fullProdData, attrData, allAttrs, currentAgencyId);
       } catch (err: any) {
         setError(err.message);
       } finally {
@@ -88,6 +101,8 @@ export default function ProductDetailPage() {
 
   const handleProductData = (prodData: ProductDTO, attrData: any[], allAttrs: any[], curAgencyId?: number) => {
     setProduct(prodData);
+    setQty(prodData.minPurchaseQuantity || 1);
+    setSelectedTierQty(null);
     if (prodData.appliedPrice !== undefined) {
       setResolvedPrice(prodData.appliedPrice);
     }
@@ -218,9 +233,37 @@ export default function ProductDetailPage() {
     );
   }
 
-  const formatPrice = (price: number) => {
-    if (price === -1) return 'Liên hệ';
+  const formatPrice = (price: number | null | undefined) => {
+    if (price === null || price === undefined || price === -1) return 'Liên hệ';
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(price);
+  };
+
+  const handleSelectTier = (tierQty: number) => {
+    if (selectedTierQty === tierQty) {
+      setSelectedTierQty(null);
+      setQty(product?.minPurchaseQuantity || 1);
+    } else {
+      setSelectedTierQty(tierQty);
+      setQty(tierQty);
+    }
+  };
+
+  const handleQtyChange = (newQty: number) => {
+    const min = product?.minPurchaseQuantity || 1;
+    const clamped = Math.max(min, newQty);
+    setQty(clamped);
+    const match = tierPrices.find(t => t.quantity === clamped);
+    setSelectedTierQty(match ? match.quantity : null);
+  };
+
+  const handleAddToCart = () => {
+    if (!product) return;
+    addToCart(product, qty);
+    const match = tierPrices.find(t => t.quantity === qty);
+    alert(match
+      ? `Đã thêm gói ${match.quantity} ${product.unit || 'sản phẩm'} (${formatPrice(match.price)}) vào giỏ hàng!`
+      : `Đã thêm ${qty} ${product.unit || 'sản phẩm'} vào giỏ hàng!`
+    );
   };
 
   return (
@@ -353,46 +396,78 @@ export default function ProductDetailPage() {
             )}
 
             <div className="glass-card" style={{ padding: '20px 24px', background: 'rgba(99,102,241,0.05)', borderColor: 'rgba(99,102,241,0.2)' }}>
-              <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--accent-light)', marginBottom: 8 }}>
-                {priceHidden ? 'Liên hệ' : formatPrice(isCompanyAdmin ? (product.basePrice || 0) : (resolvedPrice !== null ? resolvedPrice : (product.basePrice || 0)))}
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 8 }}>
+                <span style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--accent-light)' }}>
+                  {priceHidden ? 'Liên hệ' : formatPrice(
+                    selectedTierQty
+                      ? (tierPrices.find(t => t.quantity === selectedTierQty)?.price || 0)
+                      : (isCompanyAdmin ? (product.basePrice || 0) : (resolvedPrice !== null ? resolvedPrice : (product.basePrice || 0)))
+                  )}
+                </span>
+                {selectedTierQty && (
+                  <span style={{ fontSize: '1rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                    (~{formatPrice(Math.round((tierPrices.find(t => t.quantity === selectedTierQty)?.price || 0) / selectedTierQty))}/{product.unit || 'cái'})
+                  </span>
+                )}
               </div>
-              {!isCompanyAdmin && !priceHidden && resolvedPrice !== null && (
-                <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {selectedTierQty ? (
+                <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="badge badge-primary" style={{ fontSize: '0.85rem', padding: '4px 10px' }}>
+                    📦 GÓI {selectedTierQty} {product.unit ? product.unit.toUpperCase() : 'CÁI'}
+                  </span>
                   {(() => {
-                    let oldPrice = 0;
-                    let ratio = 0;
-                    let hasDiscount = false;
-
-                    if (product.oldAppliedPrice && product.oldAppliedPrice > 0) {
-                      oldPrice = product.oldAppliedPrice;
-                      ratio = product.priceChangeRatio || 0;
-                      hasDiscount = true;
-                    }
-
-                    if (hasDiscount) {
+                    const tier = tierPrices.find(t => t.quantity === selectedTierQty);
+                    const base = isCompanyAdmin ? (product.basePrice || 0) : (resolvedPrice !== null ? resolvedPrice : (product.basePrice || 0));
+                    const savings = tier && base * tier.quantity > tier.price ? base * tier.quantity - tier.price : 0;
+                    if (savings > 0) {
                       return (
-                        <>
-                          <span style={{ textDecoration: 'line-through' }}>{formatPrice(oldPrice)}</span>
-                          <span className="badge" style={{
-                            fontSize: '0.75rem',
-                            padding: '1px 5px',
-                            borderRadius: 4,
-                            fontWeight: 600,
-                            background: ratio < 0 ? 'rgba(46, 204, 113, 0.15)' : 'rgba(231, 76, 60, 0.15)',
-                            color: ratio < 0 ? '#2ecc71' : '#e74c3c'
-                          }}>
-                            {ratio < 0 ? '' : '+'}{ratio.toFixed(1)}%
-                          </span>
-                        </>
+                        <span style={{ fontSize: '0.85rem', color: '#10b981', fontWeight: 600 }}>
+                          Tiết kiệm {formatPrice(savings)}
+                        </span>
                       );
                     }
-
                     return null;
                   })()}
-                  <span className="badge badge-success" style={{ fontSize: '0.75rem' }}>
-                    Áp dụng: {product.appliedPriceListName || 'Bảng giá hệ thống'} (ID: {product.appliedPriceListId})
-                  </span>
                 </div>
+              ) : (
+                !isCompanyAdmin && !priceHidden && resolvedPrice !== null && (
+                  <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {(() => {
+                      let oldPrice = 0;
+                      let ratio = 0;
+                      let hasDiscount = false;
+
+                      if (product.oldAppliedPrice && product.oldAppliedPrice > 0) {
+                        oldPrice = product.oldAppliedPrice;
+                        ratio = product.priceChangeRatio || 0;
+                        hasDiscount = true;
+                      }
+
+                      if (hasDiscount) {
+                        return (
+                          <>
+                            <span style={{ textDecoration: 'line-through' }}>{formatPrice(oldPrice)}</span>
+                            <span className="badge" style={{
+                              fontSize: '0.75rem',
+                              padding: '1px 5px',
+                              borderRadius: 4,
+                              fontWeight: 600,
+                              background: ratio < 0 ? 'rgba(46, 204, 113, 0.15)' : 'rgba(231, 76, 60, 0.15)',
+                              color: ratio < 0 ? '#2ecc71' : '#e74c3c'
+                            }}>
+                              {ratio < 0 ? '' : '+'}{ratio.toFixed(1)}%
+                            </span>
+                          </>
+                        );
+                      }
+
+                      return null;
+                    })()}
+                    <span className="badge badge-success" style={{ fontSize: '0.75rem' }}>
+                      Áp dụng: {product.appliedPriceListName || 'Bảng giá hệ thống'} (ID: {product.appliedPriceListId})
+                    </span>
+                  </div>
+                )
               )}
               <div style={{ display: 'flex', gap: 16, color: 'var(--text-secondary)', fontSize: '0.95rem', flexWrap: 'wrap' }}>
                 {product.unit && <span>Đơn vị: <strong>{product.unit}</strong></span>}
@@ -415,6 +490,122 @@ export default function ProductDetailPage() {
                 </div>
               )}
             </div>
+
+            {/* Bảng giá gói cố định (Tier Pricing) */}
+            {tierPrices.length > 0 && !priceHidden && (
+              <div className="glass-card" style={{ padding: '20px 24px', background: 'rgba(99,102,241,0.03)', borderColor: 'rgba(99,102,241,0.2)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: '1.2rem' }}>📦</span>
+                    <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--accent-light)' }}>
+                      Bảng giá gói cố định
+                    </h3>
+                    <span className="badge badge-primary" style={{ fontSize: '0.75rem' }}>GIÁ SỈ THEO GÓI</span>
+                  </div>
+                  {isCompanyAdmin && (
+                    <Link
+                      href={`/products/${activeProductId}/edit`}
+                      style={{ fontSize: '0.85rem', color: 'var(--accent-light)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4 }}
+                    >
+                      ✏️ Quản lý giá gói
+                    </Link>
+                  )}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(135px, 1fr))', gap: 12 }}>
+                  {tierPrices.map((tier) => {
+                    const isSelected = selectedTierQty === tier.quantity || qty === tier.quantity;
+                    const unitPrice = Math.round(tier.price / tier.quantity);
+                    const baseUnit = isCompanyAdmin ? (product.basePrice || 0) : (resolvedPrice !== null ? resolvedPrice : (product.basePrice || 0));
+                    const regularTotal = baseUnit * tier.quantity;
+                    const savings = regularTotal > tier.price ? regularTotal - tier.price : 0;
+                    const savingsPercent = regularTotal > tier.price ? Math.round(((regularTotal - tier.price) / regularTotal) * 100) : 0;
+
+                    return (
+                      <div
+                        key={tier.quantity}
+                        onClick={() => handleSelectTier(tier.quantity)}
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: 10,
+                          border: isSelected ? '2px solid var(--accent)' : '1px solid var(--border)',
+                          background: isSelected ? 'rgba(99,102,241,0.12)' : 'rgba(255,255,255,0.02)',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s',
+                          position: 'relative',
+                        }}
+                      >
+                        {savingsPercent > 0 && (
+                          <span style={{
+                            position: 'absolute', top: -8, right: 8,
+                            background: '#ef4444', color: '#fff', fontSize: '0.7rem', fontWeight: 700,
+                            padding: '1px 6px', borderRadius: 4
+                          }}>
+                            -{savingsPercent}%
+                          </span>
+                        )}
+                        <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
+                          Gói {tier.quantity} {product.unit || 'cái'}
+                        </div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--accent-light)', marginBottom: 2 }}>
+                          {formatPrice(tier.price)}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          ~{formatPrice(unitPrice)}/{product.unit || 'cái'}
+                        </div>
+                        {savings > 0 && (
+                          <div style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 600, marginTop: 4 }}>
+                            Tiết kiệm {formatPrice(savings)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Status or Upsell note */}
+                {(() => {
+                  const match = tierPrices.find(t => t.quantity === qty) || (selectedTierQty ? tierPrices.find(t => t.quantity === selectedTierQty) : null);
+                  if (match) {
+                    return (
+                      <div style={{
+                        marginTop: 14, padding: '10px 14px', borderRadius: 8,
+                        background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.2)',
+                        fontSize: '0.85rem', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'space-between'
+                      }}>
+                        <span>
+                          ✅ Đang áp dụng <strong>Gói {match.quantity} {product.unit || 'cái'}</strong> - Giá trọn gói: <strong>{formatPrice(match.price)}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTier(match.quantity)}
+                          style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.8rem' }}
+                        >
+                          Bỏ chọn
+                        </button>
+                      </div>
+                    );
+                  }
+                  const nextTier = tierPrices.find(t => t.quantity > qty);
+                  if (nextTier) {
+                    const diff = nextTier.quantity - qty;
+                    return (
+                      <div
+                        onClick={() => handleSelectTier(nextTier.quantity)}
+                        style={{
+                          marginTop: 14, padding: '10px 14px', borderRadius: 8,
+                          background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.2)',
+                          fontSize: '0.85rem', color: '#f59e0b', cursor: 'pointer'
+                        }}
+                      >
+                        ⚡ Mua thêm <strong>{diff} {product.unit || 'cái'}</strong> để nhận giá gói <strong>{nextTier.quantity} cái</strong> ({formatPrice(nextTier.price)})!
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
+              </div>
+            )}
 
           </div>
         </div>
@@ -439,22 +630,35 @@ export default function ProductDetailPage() {
               {product.stockQuantity && product.stockQuantity > 0 ? `Còn hàng (${product.stockQuantity})` : 'Hết hàng'}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.05)', borderRadius: 8, padding: 4 }}>
-              <button className="icon-btn" style={{ padding: '8px 12px' }}>-</button>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ padding: '8px 12px' }}
+                onClick={() => handleQtyChange(qty - (product.quantityStep || 1))}
+              >-</button>
               <input
                 type="number"
-                defaultValue={product.minPurchaseQuantity || 1}
+                value={qty}
+                onChange={(e) => handleQtyChange(Math.max(product.minPurchaseQuantity || 1, parseInt(e.target.value) || 1))}
                 min={product.minPurchaseQuantity || 1}
                 step={product.quantityStep || 1}
                 style={{ width: 50, textAlign: 'center', background: 'transparent', border: 'none', color: '#fff', fontSize: '1rem', fontWeight: 600 }}
               />
-              <button className="icon-btn" style={{ padding: '8px 12px' }}>+</button>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ padding: '8px 12px' }}
+                onClick={() => handleQtyChange(qty + (product.quantityStep || 1))}
+              >+</button>
             </div>
             <button
+              type="button"
               className="btn-primary"
               style={{ flex: 1, padding: '14px', fontSize: '1rem' }}
+              onClick={handleAddToCart}
               disabled={!(product.stockQuantity && product.stockQuantity > 0) || (resolvedPrice !== null ? resolvedPrice : product.basePrice) === -1}
             >
-              🛒 Thêm vào giỏ hàng
+              {selectedTierQty ? `🛒 Thêm gói ${selectedTierQty} ${product.unit || 'cái'} vào giỏ` : '🛒 Thêm vào giỏ hàng'}
             </button>
           </div>
 

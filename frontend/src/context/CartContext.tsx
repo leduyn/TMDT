@@ -1,7 +1,8 @@
-﻿'use client';
+'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { ProductDTO } from '@/lib/api';
+import { calculateProductPrice } from '@/lib/utils';
 
 interface CartItem {
   product: ProductDTO;
@@ -73,7 +74,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearCart = () => setItems([]);
 
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
-  const totalPrice = items.reduce((sum, item) => sum + (item.product.appliedPrice || item.product.basePrice || 0) * item.quantity, 0);
+  const totalPrice = items.reduce((sum, item) => {
+    const pricing = calculateProductPrice(item.product, item.quantity);
+    return sum + pricing.totalPrice;
+  }, 0);
 
   return (
     <CartContext.Provider value={{

@@ -24,13 +24,12 @@ import com.anhtin.tmdt.backend.modules.product.repository.ProductRepository;
 import com.anhtin.tmdt.backend.modules.product.entity.Product;
 import com.anhtin.tmdt.backend.modules.common.dto.FacetGroupDTO;
 import com.anhtin.tmdt.backend.modules.product.entity.Attribute;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 import com.anhtin.tmdt.backend.modules.common.dto.FacetValueDTO;
 import com.anhtin.tmdt.backend.modules.common.dto.AttributeValueDTO;
 import com.anhtin.tmdt.backend.modules.common.dto.AttributeDTO;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 @Service
+@SuppressWarnings("null")
 public class AttributeService {
 
     @Autowired

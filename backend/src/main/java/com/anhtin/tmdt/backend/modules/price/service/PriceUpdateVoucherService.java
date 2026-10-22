@@ -32,6 +32,7 @@ import com.anhtin.tmdt.backend.modules.price.repository.PriceUpdateVoucherReposi
 import com.anhtin.tmdt.backend.modules.agency.service.CustomerPriceSyncService;
 
 @Service
+@SuppressWarnings("null")
 public class PriceUpdateVoucherService {
 
     @Autowired

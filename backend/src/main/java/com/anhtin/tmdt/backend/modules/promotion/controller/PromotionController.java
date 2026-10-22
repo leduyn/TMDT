@@ -10,11 +10,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Collections;
-import com.anhtin.tmdt.backend.modules.common.dto.MessageResponse;
-import com.anhtin.tmdt.backend.modules.common.dto.PromotionDTO;
-import com.anhtin.tmdt.backend.modules.promotion.entity.Promotion;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
-import com.anhtin.tmdt.backend.modules.promotion.dto.PromotionRequest;
 import com.anhtin.tmdt.backend.security.services.AgencyAccessUtils;
 
 @CrossOrigin(origins = "*", maxAge = 3600)

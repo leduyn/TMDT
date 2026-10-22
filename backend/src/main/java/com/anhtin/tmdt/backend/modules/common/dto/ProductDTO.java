@@ -2,15 +2,16 @@ package com.anhtin.tmdt.backend.modules.common.dto;
 
 import com.anhtin.tmdt.backend.modules.product.entity.Product;
 import com.anhtin.tmdt.backend.modules.product.entity.ProductImage;
+import com.anhtin.tmdt.backend.modules.product.dto.ProductTierPriceDTO;
 
 import java.util.List;
 import java.util.stream.Collectors;
-import com.anhtin.tmdt.backend.modules.product.entity.Brand;
 import com.anhtin.tmdt.backend.modules.salespolicy.dto.ProductPolicyPreviewDTO;
 
 /**
  * Response DTO for product information.
  */
+@SuppressWarnings("null")
 public class ProductDTO {
     private Long id;
     private String name;
@@ -35,10 +36,14 @@ public class ProductDTO {
     private Boolean retailPriceEligible;
     private ProductPolicyPreviewDTO policyPreview;
 
+    private List<ProductTierPriceDTO> tierPrices;
+
     public Boolean getRetailPriceEligible() { return retailPriceEligible; }
     public void setRetailPriceEligible(Boolean v) { this.retailPriceEligible = v; }
     public ProductPolicyPreviewDTO getPolicyPreview() { return policyPreview; }
     public void setPolicyPreview(ProductPolicyPreviewDTO v) { this.policyPreview = v; }
+    public List<ProductTierPriceDTO> getTierPrices() { return tierPrices; }
+    public void setTierPrices(List<ProductTierPriceDTO> v) { this.tierPrices = v; }
 
     private Boolean isAppVisible;
     private Boolean isWebVisible;

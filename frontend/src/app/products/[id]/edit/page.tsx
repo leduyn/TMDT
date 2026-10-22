@@ -10,6 +10,7 @@ import RichTextEditor from '@/modules/common/components/RichTextEditor';
 import Modal from '@/components/ui/Modal';
 import { productApi, categoryApi, CategoryDTO, brandApi, BrandDTO, productTypeApi, ProductTypeDTO, attributeApi, AttributeDTO, facetedSearchApi } from '@/lib/api';
 import SearchableSelect from '@/components/ui/SearchableSelect';
+import TierPriceEditor from '@/modules/product/components/TierPriceEditor';
 
 export default function EditProductPage() {
   const { id } = useParams();
@@ -81,6 +82,7 @@ export default function EditProductPage() {
   const [newAttrDisplayName, setNewAttrDisplayName] = useState('');
   const [newAttrIsVariant, setNewAttrIsVariant] = useState(false);
   const [creatingAttribute, setCreatingAttribute] = useState(false);
+  const [attrSearchQuery, setAttrSearchQuery] = useState('');
 
   useEffect(() => {
     const fetchData = async () => {
@@ -131,23 +133,21 @@ export default function EditProductPage() {
           feature2: product.feature2 || '',
         });
 
-        // Pre-fill attributes
+        // Pre-fill attributes - only attributes that currently have an assigned value
         const initialAttrMap: Record<number, { valueId: number, isNew: boolean, newValue: string }> = {};
         currentAttrs.forEach(av => {
-          initialAttrMap[av.attributeId] = { valueId: av.id, isNew: false, newValue: '' };
+          if (av.id && av.id > 0) {
+            initialAttrMap[av.attributeId] = { valueId: av.id, isNew: false, newValue: '' };
+          }
         });
         setSelectedAttributes(initialAttrMap);
 
-        // Load category attributes, then add extra attributes from product's existing values
-        if (product.categoryId && product.categoryId > 0) {
-          const catAttrs = await attributeApi.getAll(product.categoryId);
-          const extraAttrIds = Object.keys(initialAttrMap).map(Number)
-            .filter(attrId => !catAttrs.find(a => a.id === attrId));
-          const extraAttrs = extraAttrIds.map(id => allAttrs.find(a => a.id === id)).filter(Boolean) as AttributeDTO[];
-          setAttributes([...catAttrs, ...extraAttrs]);
-        } else {
-          setAttributes([]);
-        }
+        // Only display attributes that currently have values on this product
+        const initialAttrIds = Object.keys(initialAttrMap).map(Number);
+        const existingAttrs = initialAttrIds
+          .map(attrId => allAttrs.find(a => a.id === attrId))
+          .filter(Boolean) as AttributeDTO[];
+        setAttributes(existingAttrs);
 
         if (product.imageUrls && product.imageUrls.length > 0) {
           setImageUrls(product.imageUrls);
@@ -164,33 +164,18 @@ export default function EditProductPage() {
     fetchData();
   }, [id]);
 
-  // Fetch attributes when category changes
-  useEffect(() => {
-    if (formData.categoryId > 0) {
-      attributeApi.getAll(formData.categoryId)
-        .then(catAttrs => {
-          // Keep extra attributes that are already selected but outside this category
-          const extraAttrIds = Object.keys(selectedAttributes).map(Number)
-            .filter(attrId => !catAttrs.find(a => a.id === attrId));
-          const extraAttrs = extraAttrIds.map(id => allAttributes.find(a => a.id === id)).filter(Boolean) as AttributeDTO[];
-          setAttributes([...catAttrs, ...extraAttrs]);
-        })
-        .catch(err => {
-          console.error('Failed to fetch attributes:', err);
-          setAttributes([]);
-        });
-    } else {
-      setAttributes([]);
-    }
-  }, [formData.categoryId]);
-
   const handleAddAttribute = (attrId: number) => {
     const attr = allAttributes.find(a => a.id === attrId);
     if (attr && !attributes.find(a => a.id === attrId)) {
       setAttributes(prev => [...prev, attr]);
+      setSelectedAttributes(prev => ({
+        ...prev,
+        [attrId]: { valueId: 0, isNew: false, newValue: '' }
+      }));
     }
     setShowAddAttrModal(false);
     setShowCreateAttrInModal(false);
+    setAttrSearchQuery('');
   };
 
   const handleRemoveAttribute = (attrId: number) => {
@@ -217,12 +202,17 @@ export default function EditProductPage() {
       const created = updated.find(a => a.name === newAttrName.trim());
       if (created) {
         setAttributes(prev => [...prev, created]);
+        setSelectedAttributes(prev => ({
+          ...prev,
+          [created.id]: { valueId: 0, isNew: false, newValue: '' }
+        }));
       }
       setShowAddAttrModal(false);
       setShowCreateAttrInModal(false);
       setNewAttrName('');
       setNewAttrDisplayName('');
       setNewAttrIsVariant(false);
+      setAttrSearchQuery('');
     } catch (err: any) {
       alert(err.message);
     } finally {
@@ -297,6 +287,7 @@ export default function EditProductPage() {
       // Handle creating new attribute values first
       const finalAttributeValueIds: number[] = [];
       for (const attrId in selectedAttributes) {
+        if (!attributes.find(a => a.id === Number(attrId))) continue;
         const selection = selectedAttributes[attrId];
         if (selection.isNew && selection.newValue.trim() !== '') {
           // Create new value via API
@@ -499,44 +490,76 @@ export default function EditProductPage() {
             {/* Dynamic Attributes Section */}
             <div style={{ gridColumn: 'span 2', background: 'rgba(255,255,255,0.03)', padding: 20, borderRadius: 12, border: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-light)', margin: 0 }}>
-                  Thuộc tính sản phẩm
-                </h3>
+                <div>
+                  <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-light)', margin: '0 0 4px' }}>
+                    Thuộc tính sản phẩm ({attributes.length})
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    Chỉ hiển thị các thuộc tính có giá trị. Nhấn &quot;+ Thêm thuộc tính&quot; nếu cần bổ sung thêm.
+                  </p>
+                </div>
                 <button type="button" className="btn-outline" onClick={() => {
                   setShowCreateAttrInModal(false);
+                  setAttrSearchQuery('');
                   setShowAddAttrModal(true);
-                }} style={{ fontSize: '0.8rem', padding: '6px 12px' }}>
+                }} style={{ fontSize: '0.85rem', padding: '6px 14px' }}>
                   + Thêm thuộc tính
                 </button>
               </div>
               {attributes.length === 0 ? (
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', textAlign: 'center', padding: '20px 0', margin: 0 }}>
-                  Chưa có thuộc tính nào. Chọn danh mục hoặc nhấn "Thêm thuộc tính" để bắt đầu.
-                </p>
+                <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: '0 0 12px' }}>
+                    Sản phẩm này hiện chưa có thuộc tính nào được gán giá trị.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={() => {
+                      setShowCreateAttrInModal(false);
+                      setAttrSearchQuery('');
+                      setShowAddAttrModal(true);
+                    }}
+                    style={{ fontSize: '0.85rem', padding: '8px 16px' }}
+                  >
+                    + Thêm thuộc tính cho sản phẩm
+                  </button>
+                </div>
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                   {attributes.map(attr => {
-                    const isCategoryAttr = formData.categoryId > 0 &&
-                      allAttributes.find(a => a.id === attr.id)?.categoryId === formData.categoryId;
                     return (
-                      <div key={attr.id}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                          <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', flex: 1 }}>
+                      <div key={attr.id} style={{ background: 'rgba(255,255,255,0.02)', padding: 12, borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
+                          <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                             {attr.displayName}
-                            {!isCategoryAttr && attr.categoryId && (
-                              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginLeft: 6 }}>
+                            {attr.categoryId && (
+                              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginLeft: 6, fontWeight: 400 }}>
                                 ({categories.find(c => c.id === attr.categoryId)?.name || 'Danh mục khác'})
                               </span>
                             )}
+                            {attr.isVariant && (
+                              <span style={{ fontSize: '0.7rem', color: 'var(--accent-light)', marginLeft: 6, fontWeight: 400 }}>
+                                · Biến thể
+                              </span>
+                            )}
                           </label>
-                          {!isCategoryAttr && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveAttribute(attr.id)}
-                              title="Xoá thuộc tính"
-                              style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, fontSize: '1rem', lineHeight: 1 }}
-                            >×</button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAttribute(attr.id)}
+                            title="Xoá thuộc tính này khỏi sản phẩm"
+                            style={{
+                              background: 'rgba(239, 68, 68, 0.1)',
+                              border: '1px solid rgba(239, 68, 68, 0.2)',
+                              color: '#ef4444',
+                              cursor: 'pointer',
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                              fontSize: '0.75rem',
+                              lineHeight: 1
+                            }}
+                          >
+                            ✕ Xoá
+                          </button>
                         </div>
                         <select
                           className="input-field"
@@ -580,6 +603,9 @@ export default function EditProductPage() {
               <label style={{ display: 'block', marginBottom: 8, fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Giá Dropship (VND)</label>
               <input className="input-field" type="number" name="dropshipPrice" value={formData.dropshipPrice} onChange={handleChange} />
             </div>
+
+            {/* Bảng giá gói cố định */}
+            <TierPriceEditor productId={Number(id)} />
 
             <div style={{ gridColumn: 'span 2' }}>
               <RichTextEditor
@@ -697,49 +723,108 @@ export default function EditProductPage() {
             </Modal>
 
             {/* Add attribute modal */}
-            <Modal isOpen={showAddAttrModal} onClose={() => { setShowAddAttrModal(false); setShowCreateAttrInModal(false); }} title="Thêm thuộc tính">
+            <Modal isOpen={showAddAttrModal} onClose={() => { setShowAddAttrModal(false); setShowCreateAttrInModal(false); setAttrSearchQuery(''); }} title="Thêm thuộc tính cho sản phẩm">
               {!showCreateAttrInModal ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    onClick={() => setShowCreateAttrInModal(true)}
-                    style={{ width: '100%', textAlign: 'center', padding: '10px' }}
-                  >
-                    + Tạo thuộc tính mới
-                  </button>
-                  <div style={{ borderTop: '1px solid var(--border)', margin: '4px 0' }} />
-                  {allAttributes.filter(a => !attributes.find(attr => attr.id === a.id)).length === 0 ? (
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', textAlign: 'center' }}>
-                      Tất cả thuộc tính đã được thêm.
-                    </p>
-                  ) : (
-                    allAttributes
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <input
+                      className="input-field"
+                      placeholder="🔍 Tìm kiếm thuộc tính..."
+                      value={attrSearchQuery}
+                      onChange={e => setAttrSearchQuery(e.target.value)}
+                      style={{ flex: 1 }}
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      onClick={() => setShowCreateAttrInModal(true)}
+                      style={{ whiteSpace: 'nowrap', padding: '8px 14px', fontSize: '0.85rem' }}
+                    >
+                      + Tạo mới
+                    </button>
+                  </div>
+
+                  {(() => {
+                    const availableAttrs = allAttributes
                       .filter(a => !attributes.find(attr => attr.id === a.id))
-                      .map(attr => (
-                        <div
-                          key={attr.id}
-                          onClick={() => handleAddAttribute(attr.id)}
-                          style={{
-                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                            padding: '10px 12px', borderRadius: 8, cursor: 'pointer',
-                            background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)',
-                            transition: 'all 0.15s',
-                          }}
-                          onMouseEnter={e => { e.currentTarget.style.background = 'rgba(99,102,241,0.08)'; e.currentTarget.style.borderColor = 'var(--accent)'; }}
-                          onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
-                        >
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{attr.displayName}</div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              {attr.categoryId ? (categories.find(c => c.id === attr.categoryId)?.name || 'Danh mục khác') : 'Toàn hệ thống'}
-                              {attr.isVariant ? ' · Phiên bản' : ''}
-                            </div>
+                      .filter(a => {
+                        if (!attrSearchQuery.trim()) return true;
+                        const q = attrSearchQuery.toLowerCase();
+                        return (a.displayName && a.displayName.toLowerCase().includes(q)) ||
+                               (a.name && a.name.toLowerCase().includes(q));
+                      });
+
+                    if (availableAttrs.length === 0) {
+                      return (
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', textAlign: 'center', padding: '24px 0', margin: 0 }}>
+                          {attrSearchQuery ? 'Không tìm thấy thuộc tính nào phù hợp.' : 'Tất cả các thuộc tính hiện có đã được thêm vào sản phẩm.'}
+                        </p>
+                      );
+                    }
+
+                    const categoryAttrs = availableAttrs.filter(a => formData.categoryId > 0 && a.categoryId === formData.categoryId);
+                    const otherAttrs = availableAttrs.filter(a => !(formData.categoryId > 0 && a.categoryId === formData.categoryId));
+
+                    const renderAttrCard = (attr: AttributeDTO, isCatMatch: boolean) => (
+                      <div
+                        key={attr.id}
+                        onClick={() => handleAddAttribute(attr.id)}
+                        style={{
+                          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                          padding: '10px 14px', borderRadius: 8, cursor: 'pointer',
+                          background: isCatMatch ? 'rgba(99, 102, 241, 0.06)' : 'rgba(255,255,255,0.02)',
+                          border: isCatMatch ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid var(--border)',
+                          transition: 'all 0.15s',
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.background = 'rgba(99,102,241,0.12)'; e.currentTarget.style.borderColor = 'var(--accent)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = isCatMatch ? 'rgba(99, 102, 241, 0.06)' : 'rgba(255,255,255,0.02)'; e.currentTarget.style.borderColor = isCatMatch ? 'rgba(99, 102, 241, 0.3)' : 'var(--border)'; }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            {attr.displayName}
+                            {isCatMatch && (
+                              <span style={{ fontSize: '0.65rem', padding: '1px 6px', borderRadius: 4, background: 'rgba(99, 102, 241, 0.25)', color: 'var(--accent-light)', fontWeight: 700 }}>
+                                Theo danh mục
+                              </span>
+                            )}
                           </div>
-                          <span style={{ color: 'var(--accent-light)', fontSize: '1.2rem' }}>+</span>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                            Mã: {attr.name}
+                            {attr.categoryId ? ` · ${categories.find(c => c.id === attr.categoryId)?.name || 'Danh mục khác'}` : ' · Toàn hệ thống'}
+                            {attr.isVariant ? ' · Biến thể' : ''}
+                            {attr.values && attr.values.length > 0 ? ` (${attr.values.length} giá trị)` : ''}
+                          </div>
                         </div>
-                      ))
-                  )}
+                        <span style={{ color: 'var(--accent-light)', fontSize: '0.85rem', fontWeight: 600, padding: '4px 10px', borderRadius: 6, background: 'rgba(99, 102, 241, 0.15)' }}>
+                          + Thêm
+                        </span>
+                      </div>
+                    );
+
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 380, overflowY: 'auto', paddingRight: 4 }}>
+                        {categoryAttrs.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-light)', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 4 }}>
+                              ⭐ Thuộc tính theo danh mục ({categoryAttrs.length})
+                            </div>
+                            {categoryAttrs.map(attr => renderAttrCard(attr, true))}
+                          </div>
+                        )}
+                        {otherAttrs.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {categoryAttrs.length > 0 && (
+                              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 8 }}>
+                                Thuộc tính khác / Toàn hệ thống ({otherAttrs.length})
+                              </div>
+                            )}
+                            {otherAttrs.map(attr => renderAttrCard(attr, false))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

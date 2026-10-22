@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { orderApi, agencyApi, AgencyDTO, ProductDTO, UserDTO, CustomerDTO, orderApi as api, creditApi, CreditDetail, salesPolicyApi, customerApi } from '@/lib/api';
+import { orderApi, agencyApi, AgencyDTO, ProductDTO, UserDTO, CustomerDTO, orderApi as api, creditApi, CreditDetail, salesPolicyApi, customerApi, transporterApi, TransporterDTO, TransporterRouteDTO, TransporterRecommendationDTO, TripDTO } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import GlassCard from '@/components/ui/GlassCard';
@@ -105,7 +105,7 @@ export default function CreateOrderPage() {
     setCheckTaxCode('');
     setCart([]); // Clear cart to prevent cross-agency price lists or inventory conflicts
     if (agency.type === 'RETAIL') {
-      setShippingAddress(agency.address || '');
+      setShippingAddress(agency.shippingAddress || agency.address || '');
       setStep(3);
     } else {
       setStep(2);

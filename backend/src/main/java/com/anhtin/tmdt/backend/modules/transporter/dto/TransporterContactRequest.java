@@ -1,0 +1,22 @@
+package com.anhtin.tmdt.backend.modules.transporter.dto;
+
+public class TransporterContactRequest {
+    private Long transporterId;
+    private String name;
+    private String phone;
+    private String position;
+    private Boolean isPrimary;
+
+    public TransporterContactRequest() {}
+
+    public Long getTransporterId() { return transporterId; }
+    public void setTransporterId(Long transporterId) { this.transporterId = transporterId; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public String getPosition() { return position; }
+    public void setPosition(String position) { this.position = position; }
+    public Boolean getIsPrimary() { return isPrimary; }
+    public void setIsPrimary(Boolean isPrimary) { this.isPrimary = isPrimary; }
+}

@@ -17,8 +17,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.user.entity.User;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 @RestController
 @RequestMapping("/api/price-lists")

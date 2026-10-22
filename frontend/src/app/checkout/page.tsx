@@ -1,10 +1,11 @@
-﻿'use client';
+'use client';
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { orderApi, OrderRequest } from '@/lib/api';
+import { calculateProductPrice } from '@/lib/utils';
 import AddressSearchInput from '@/modules/address/AddressSearchInput';
 import GlassCard from '@/components/ui/GlassCard';
 import { 
@@ -148,9 +149,30 @@ export default function CheckoutPage() {
                           <Plus size={14} />
                         </button>
                       </div>
-                      <div style={{ fontWeight: 700, fontSize: '1.1rem' }}>
-                        {((item.product.appliedPrice || item.product.basePrice || 0) * item.quantity).toLocaleString()}đ
-                      </div>
+                      {(() => {
+                        const pricing = calculateProductPrice(item.product, item.quantity);
+                        return (
+                          <div style={{ textAlign: 'right' }}>
+                            <div style={{ fontWeight: 700, fontSize: '1.1rem' }}>
+                              {pricing.totalPrice.toLocaleString()}đ
+                            </div>
+                            {pricing.tier && (
+                              <div style={{
+                                fontSize: '0.75rem',
+                                color: '#818cf8',
+                                fontWeight: 600,
+                                background: 'rgba(99,102,241,0.12)',
+                                padding: '2px 6px',
+                                borderRadius: 4,
+                                marginTop: 4,
+                                display: 'inline-block'
+                              }}>
+                                📦 Giá gói {pricing.tier.quantity} {item.product.unit || 'cái'}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>

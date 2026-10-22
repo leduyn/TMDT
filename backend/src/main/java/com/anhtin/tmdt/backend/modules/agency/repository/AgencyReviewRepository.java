@@ -6,7 +6,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 @Repository
 public interface AgencyReviewRepository extends JpaRepository<AgencyReview, Long> {

@@ -3,7 +3,6 @@ package com.anhtin.tmdt.backend.modules.product.dto;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
 
 public class ReviewRequest {
     @NotNull

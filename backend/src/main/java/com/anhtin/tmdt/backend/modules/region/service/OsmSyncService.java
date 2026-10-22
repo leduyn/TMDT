@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class OsmSyncService {
 
     @Autowired
@@ -214,6 +215,13 @@ public class OsmSyncService {
             task.setSyncedCount(fetchedCount);
             task.setTotalElements(fetchedCount);
             taskRepository.save(task);
+
+            if (outputFile == null || !outputFile.exists()) {
+                task.setStatus("FAILED");
+                task.setErrorMessage("Output file not found after OSM download");
+                taskRepository.save(task);
+                return;
+            }
 
             // Step 2: Run import_osm_addresses.py with boundary enrichment
             String importScript = projectRoot + File.separator + "import_osm_addresses.py";

@@ -14,7 +14,6 @@ import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyReviewRepository;
 import com.anhtin.tmdt.backend.modules.order.repository.TransactionRepository;
 import com.anhtin.tmdt.backend.modules.order.repository.OrderRepository;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 /**
  * CronJob chạy hàng tháng (ngày 1, lúc 2:00 AM) để tính toán xếp hạng Đại lý.

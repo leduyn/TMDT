@@ -1,7 +1,6 @@
 package com.anhtin.tmdt.backend.modules.product.dto;
 
 import java.util.List;
-import com.anhtin.tmdt.backend.modules.product.entity.Product;
 
 /**
  * Request body cho faceted search.

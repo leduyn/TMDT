@@ -21,7 +21,6 @@ import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
 import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 import com.anhtin.tmdt.backend.modules.user.repository.UserRepository;
 import com.anhtin.tmdt.backend.modules.chat.entity.ChatRoom;
-import com.anhtin.tmdt.backend.modules.order.entity.Transaction;
 
 @Service
 public class ChatService {

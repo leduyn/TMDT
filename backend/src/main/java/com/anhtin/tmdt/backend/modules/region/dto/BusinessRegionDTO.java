@@ -5,6 +5,7 @@ import com.anhtin.tmdt.backend.modules.region.entity.Ward;
 import java.util.List;
 import java.util.stream.Collectors;
 
+@SuppressWarnings("null")
 public class BusinessRegionDTO {
     private Long id;
     private String code;

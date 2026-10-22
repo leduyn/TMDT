@@ -6,7 +6,6 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 @Repository
 public interface AgencyRankingRepository extends JpaRepository<AgencyRanking, Long> {

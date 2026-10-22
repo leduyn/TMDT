@@ -12,8 +12,6 @@ import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
-import com.anhtin.tmdt.backend.modules.user.entity.User;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 /**
  * WebSocket handler cho real-time chat.
@@ -41,8 +39,6 @@ public class ChatWebSocketController {
 
     @MessageMapping("/chat.send")
     public void sendMessage(@Payload ChatMessageRequest request, Authentication authentication) {
-        Object principal = authentication.getPrincipal();
-
         String authority = authentication.getAuthorities().iterator().next().getAuthority();
         SenderType senderType = "ROLE_CUSTOMER".equals(authority)
                 ? SenderType.CUSTOMER : SenderType.AGENCY;

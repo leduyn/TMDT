@@ -9,10 +9,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
-import com.anhtin.tmdt.backend.modules.user.entity.User;
-import com.anhtin.tmdt.backend.modules.common.dto.MessageResponse;
-import com.anhtin.tmdt.backend.modules.loyalty.entity.PointTransaction;
-import com.anhtin.tmdt.backend.modules.common.dto.LoyaltyPointDTO;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController

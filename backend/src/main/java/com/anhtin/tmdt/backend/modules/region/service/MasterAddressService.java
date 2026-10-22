@@ -13,6 +13,8 @@ import com.anhtin.tmdt.backend.modules.region.dto.EntityAddressMappingRequest;
 import com.anhtin.tmdt.backend.modules.region.entity.Address;
 import com.anhtin.tmdt.backend.modules.region.engine.AddressNormalizer;
 import com.anhtin.tmdt.backend.modules.region.repository.AddressRepository;
+import com.anhtin.tmdt.backend.modules.transporter.entity.Transporter;
+import com.anhtin.tmdt.backend.modules.transporter.repository.TransporterRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class MasterAddressService {
 
     @Autowired private AddressRepository addressRepository;
@@ -30,6 +33,7 @@ public class MasterAddressService {
     @Autowired private CustomerAddressMappingRepository customerAddressMappingRepository;
     @Autowired private AgencyRepository agencyRepository;
     @Autowired private AgencyAddressMappingRepository agencyAddressMappingRepository;
+    @Autowired private TransporterRepository transporterRepository;
     @Autowired private AddressNormalizer normalizer;
 
     @Transactional
@@ -137,6 +141,18 @@ public class MasterAddressService {
             mapping.setReceiverPhone(req.getReceiverPhone());
             mapping.setIsDefault(req.getIsDefault() != null ? req.getIsDefault() : false);
             agencyAddressMappingRepository.save(mapping);
+
+        } else if ("TRANSPORTER".equals(entityType)) {
+            Transporter transporter = transporterRepository.findById(req.getEntityId())
+                    .orElseThrow(() -> new RuntimeException("Transporter not found with id " + req.getEntityId()));
+
+            // chành xe lưu trực tiếp address_id + province/ward metadata, không cần bảng mapping riêng
+            transporter.setAddressId(address.getId());
+            if (address.getProvinceCode() != null) transporter.setProvinceCode(address.getProvinceCode());
+            if (address.getProvinceName() != null) transporter.setProvinceName(address.getProvinceName());
+            if (address.getWardCode() != null) transporter.setWardCode(address.getWardCode());
+            if (address.getWardName() != null) transporter.setWardName(address.getWardName());
+            transporterRepository.save(transporter);
 
         } else {
             throw new IllegalArgumentException("Unsupported entityType: " + req.getEntityType());

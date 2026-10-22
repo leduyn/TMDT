@@ -11,9 +11,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class SpelVariableService {
 
     private static final ObjectMapper objectMapper = new ObjectMapper();
@@ -24,7 +24,6 @@ public class SpelVariableService {
         "loyalty_points", "point_transactions", "order_items",
         "brands", "categories", "products", "agency_products"
     );
-    private static final Set<String> ALLOWED_JOIN_TYPES = Set.of("INNER", "LEFT", "RIGHT");
     private static final Pattern SAFE_IDENTIFIER = Pattern.compile("^[a-zA-Z_][a-zA-Z0-9_]*$");
     private static final Pattern SAFE_VALUE = Pattern.compile("^[a-zA-Z0-9_\\-:. ]*$");
     private static final Pattern SAFE_STRING_VALUE = Pattern.compile("^[a-zA-Z0-9_\\-. ]*$");

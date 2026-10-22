@@ -1,5 +1,4 @@
 package com.anhtin.tmdt.backend.modules.credit.dto;
-import com.anhtin.tmdt.backend.modules.order.entity.Order;
 
 public class PaymentRequest {
     private Long agentId;

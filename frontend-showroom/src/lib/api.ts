@@ -1,4 +1,4 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080'
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://192.168.1.45:8080'
 
 const MAX_RETRIES = 1
 const RETRY_DELAY = 500
@@ -42,7 +42,7 @@ export async function fetchJSON<T>(path: string, options?: { retries?: number })
       }
       const message = err instanceof APIError ? err.message
         : err instanceof DOMException && err.name === 'AbortError' ? 'Request timeout'
-        : 'Network error: unable to reach server'
+          : 'Network error: unable to reach server'
       throw new APIError(message, 0)
     }
   }

@@ -23,7 +23,6 @@ import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -37,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 
 @Service
+@SuppressWarnings("null")
 public class ProductImportService {
 
     @Autowired

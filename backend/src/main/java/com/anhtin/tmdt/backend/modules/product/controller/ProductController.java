@@ -32,6 +32,7 @@ import com.anhtin.tmdt.backend.security.services.AgencyAccessUtils;
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/products")
+@SuppressWarnings("null")
 public class ProductController {
 
     @Autowired

@@ -18,9 +18,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class AddressEnrichmentService {
 
     private static final double WARD_SIMILARITY_THRESHOLD = 0.5;

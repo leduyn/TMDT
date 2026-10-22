@@ -1,5 +1,4 @@
 package com.anhtin.tmdt.backend.modules.credit.dto;
-import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 
 /**
  * Request body for creating or updating an agency's credit terms.

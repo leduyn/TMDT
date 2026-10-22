@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class BusinessRegionService {
 
     @Autowired

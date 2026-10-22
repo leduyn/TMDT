@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useReducer, useCallback, useRef, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ProductDTO, CartItem } from '../types';
+import { calculateProductPrice } from '../utils';
 
 interface CartState {
   items: CartItem[];
@@ -102,8 +103,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const totalItems = state.items.reduce((sum, i) => sum + i.quantity, 0);
   const totalAmount = state.items.reduce((sum, i) => {
-    const p = i.product.appliedPrice ?? i.product.price;
-    return sum + (p === null || p === undefined || p === -1 ? 0 : p) * i.quantity;
+    const pricing = calculateProductPrice(i.product, i.quantity);
+    return sum + (pricing.totalPrice > 0 ? pricing.totalPrice : 0);
   }, 0);
 
   return (

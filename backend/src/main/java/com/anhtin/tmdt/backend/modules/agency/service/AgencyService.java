@@ -4,8 +4,6 @@ import com.anhtin.tmdt.backend.modules.agency.dto.*;
 import com.anhtin.tmdt.backend.modules.agency.entity.*;
 import com.anhtin.tmdt.backend.modules.agency.repository.*;
 import com.anhtin.tmdt.backend.modules.common.dto.CategoryDTO;
-import com.anhtin.tmdt.backend.modules.common.entity.SystemConfig;
-import com.anhtin.tmdt.backend.modules.common.repository.SystemConfigRepository;
 import com.anhtin.tmdt.backend.modules.customer.entity.Customer;
 import com.anhtin.tmdt.backend.modules.customer.repository.CustomerRepository;
 import com.anhtin.tmdt.backend.modules.credit.service.CreditService;
@@ -30,6 +28,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
+@SuppressWarnings("null")
 public class AgencyService {
 
     @Autowired
@@ -62,8 +61,6 @@ public class AgencyService {
     @Autowired
     private AgencyCategoryOpenHistoryRepository openHistoryRepository;
 
-    @Autowired
-    private SystemConfigRepository systemConfigRepository;
 
     private java.util.concurrent.atomic.AtomicLong contractSeq = new java.util.concurrent.atomic.AtomicLong(0);
 

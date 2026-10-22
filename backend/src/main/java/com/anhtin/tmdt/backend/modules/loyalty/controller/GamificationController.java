@@ -9,8 +9,6 @@ import com.anhtin.tmdt.backend.modules.loyalty.service.LoyaltyService;
 import com.anhtin.tmdt.backend.modules.loyalty.service.SpelVariableService;
 import com.anhtin.tmdt.backend.modules.common.service.SystemConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,6 +20,7 @@ import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/gamification")
+@SuppressWarnings("null")
 public class GamificationController {
 
     @Autowired
@@ -39,8 +38,6 @@ public class GamificationController {
     @Autowired
     private MembershipLevelRepository membershipLevelRepository;
 
-    @Autowired
-    private CustomerCertificateRepository customerCertificateRepository;
 
     @Autowired
     private SystemConfigService systemConfigService;

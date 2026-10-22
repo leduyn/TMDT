@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { orderApi } from '../../api/order';
+import { transporterApi } from '../../api/transporter';
 import { productApi } from '../../api/product';
 import { customerApi } from '../../api/customer';
 import { useCart } from '../../context/CartContext';
@@ -28,9 +29,19 @@ const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; icon: k
   NEW: { label: 'Mới', color: '#3B82F6', icon: 'document-outline' },
   PENDING: { label: 'Chờ xử lý', color: '#F59E0B', icon: 'time-outline' },
   PROCESSING: { label: 'Đang xử lý', color: '#8B5CF6', icon: 'sync-outline' },
+  SHIPPING: { label: 'Đang giao', color: '#0EA5E9', icon: 'car-outline' },
   COMPLETED: { label: 'Hoàn thành', color: '#10B981', icon: 'checkmark-circle-outline' },
   CANCELLED: { label: 'Đã hủy', color: '#EF4444', icon: 'close-circle-outline' },
   PENDING_PAYMENT: { label: 'Chờ thanh toán', color: '#EC4899', icon: 'card-outline' },
+  RETURNED: { label: 'Đã trả hàng', color: '#F97316', icon: 'return-down-back-outline' },
+};
+
+const TRANSPORTER_STATUS_CONFIG: Record<string, { label: string; color: string }> = {
+  PENDING_PICKUP: { label: 'Chờ lấy hàng', color: '#F59E0B' },
+  PICKED_UP: { label: 'Đã lấy hàng', color: '#3B82F6' },
+  IN_TRANSIT: { label: 'Đang vận chuyển', color: '#8B5CF6' },
+  DELIVERED: { label: 'Đã giao', color: '#10B981' },
+  CANCELLED: { label: 'Đã hủy', color: '#EF4444' },
 };
 
 const orderTypeLabel = (type?: string) => {
@@ -81,9 +92,17 @@ export function OrderDetailScreen({ route, navigation }: any) {
   const [pendingBuyerId, setPendingBuyerId] = useState<number | null>(null);
   const [copying, setCopying] = useState(false);
 
+  // Transporter status state
+  const [transporterStatus, setTransporterStatus] = useState('');
+  const [showTransporterStatusPicker, setShowTransporterStatusPicker] = useState(false);
+  const [updatingTransporter, setUpdatingTransporter] = useState(false);
+
   useEffect(() => {
     orderApi.getById(orderId)
-      .then(setOrder)
+      .then(order => {
+        setOrder(order);
+        setTransporterStatus(order.transporter?.status ?? '');
+      })
       .catch(() => Alert.alert('Lỗi', 'Không thể tải thông tin đơn hàng'))
       .finally(() => setLoading(false));
   }, [orderId]);
@@ -96,6 +115,22 @@ export function OrderDetailScreen({ route, navigation }: any) {
       setOrder(updated);
     } catch (err: any) {
       Alert.alert('Lỗi', err.message || 'Xác nhận thanh toán thất bại');
+    }
+  };
+
+  const handleUpdateTransporterStatus = async (status: string) => {
+    setUpdatingTransporter(true);
+    try {
+      await transporterApi.updateOrderTransporterStatus(orderId, { status });
+      const updated = await orderApi.getById(orderId);
+      setOrder(updated);
+      setTransporterStatus(status);
+      setShowTransporterStatusPicker(false);
+      Alert.alert('Thành công', 'Đã cập nhật trạng thái chành xe.');
+    } catch (err: any) {
+      Alert.alert('Lỗi', err.message || 'Cập nhật trạng thái chành xe thất bại.');
+    } finally {
+      setUpdatingTransporter(false);
     }
   };
 
@@ -204,6 +239,15 @@ export function OrderDetailScreen({ route, navigation }: any) {
   const selectedBuyer = customers.find(c => c.id === pendingBuyerId)
     || (pendingBuyerId != null ? { id: pendingBuyerId } as CustomerDTO : null);
 
+  const transporterStatusCfg = order.transporter?.status
+    ? TRANSPORTER_STATUS_CONFIG[order.transporter.status]
+    : undefined;
+
+  const canUpdateTransporterStatus =
+    !!order.transporter &&
+    order.transporter.status !== 'DELIVERED' &&
+    order.transporter.status !== 'CANCELLED';
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.scrollContent}>
       {/* Header */}
@@ -247,6 +291,44 @@ export function OrderDetailScreen({ route, navigation }: any) {
         <InfoRow icon="calendar-outline" label="Kỳ hạn nợ điều chỉnh" value={order.debtTermDays != null ? `${order.debtTermDays} ngày` : null} />
         {order.pointsRedeemed != null && order.pointsRedeemed > 0 && (
           <InfoRow icon="gift-outline" label="Điểm sử dụng" value={String(order.pointsRedeemed)} />
+        )}
+      </View>
+
+      {/* Transporter (Chành xe) */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Vận chuyển (Chành xe)</Text>
+        {!order.transporter ? (
+          <Text style={styles.transporterNoneText}>Không chọn chành xe cho đơn hàng này.</Text>
+        ) : (
+          <>
+            <View style={styles.transporterTitleRow}>
+              <Text style={styles.transporterName}>{order.transporter.transporterName}</Text>
+              <View style={[styles.transporterStatusBadge, { backgroundColor: (transporterStatusCfg?.color || '#6B7280') + '20', borderColor: transporterStatusCfg?.color || '#6B7280' }]}>
+                <Text style={[styles.transporterStatusText, { color: transporterStatusCfg?.color || '#6B7280' }]}>
+                  {order.transporter.status ? (TRANSPORTER_STATUS_CONFIG[order.transporter.status]?.label ?? order.transporter.status) : 'Chưa cập nhật'}
+                </Text>
+              </View>
+            </View>
+            <InfoRow icon="call-outline" label="SĐT" value={order.transporter.transporterPhone} />
+            <InfoRow icon="person-outline" label="Liên hệ" value={order.transporter.contactName ? `${order.transporter.contactName}${order.transporter.contactPhone ? ' - ' + order.transporter.contactPhone : ''}` : null} />
+            <InfoRow icon="git-branch-outline" label="Tuyến" value={order.transporter.routeName} />
+            {order.transporter.originProvinceName && (
+              <InfoRow
+                icon="location-outline"
+                label="Lộ trình"
+                value={`${order.transporter.originProvinceName}${order.transporter.originWardName ? ' - ' + order.transporter.originWardName : ''} → ${order.transporter.destProvinceName || ''}${order.transporter.destWardName ? ' - ' + order.transporter.destWardName : ''}`}
+              />
+            )}
+            <InfoRow icon="car-outline" label="Biển số xe" value={order.transporter.plateNumber} />
+            <InfoRow icon="person-circle-outline" label="Tài xế" value={order.transporter.driverName} />
+
+            {canUpdateTransporterStatus && (
+              <TouchableOpacity style={styles.transporterStatusUpdateBtn} onPress={() => setShowTransporterStatusPicker(true)} activeOpacity={0.85}>
+                <Ionicons name="sync-outline" size={16} color={Colors.primary} />
+                <Text style={styles.transporterStatusUpdateText}>Cập nhật trạng thái</Text>
+              </TouchableOpacity>
+            )}
+          </>
         )}
       </View>
 
@@ -436,6 +518,49 @@ export function OrderDetailScreen({ route, navigation }: any) {
                 )}
               </TouchableOpacity>
             </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Transporter status picker modal */}
+      <Modal
+        visible={showTransporterStatusPicker}
+        transparent
+        animationType="slide"
+        onRequestClose={() => !updatingTransporter && setShowTransporterStatusPicker(false)}
+      >
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Cập nhật trạng thái chành xe</Text>
+              <TouchableOpacity onPress={() => setShowTransporterStatusPicker(false)} disabled={updatingTransporter} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Ionicons name="close" size={24} color={Colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.transporterStatusOptions}>
+              {(Object.keys(TRANSPORTER_STATUS_CONFIG)).map((key) => {
+                const cfg = TRANSPORTER_STATUS_CONFIG[key];
+                const active = transporterStatus === key;
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    style={[styles.transporterStatusOption, active && styles.transporterStatusOptionActive]}
+                    onPress={() => handleUpdateTransporterStatus(key)}
+                    disabled={updatingTransporter}
+                    activeOpacity={0.85}
+                  >
+                    <View style={[styles.transporterStatusDot, { backgroundColor: cfg.color }]} />
+                    <Text style={[styles.transporterStatusOptionLabel, active && styles.transporterStatusOptionLabelActive]}>
+                      {cfg.label}
+                    </Text>
+                    {active && <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {updatingTransporter && <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: 12 }} />}
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -759,5 +884,86 @@ const styles = StyleSheet.create({
     fontSize: FontSize.md,
     fontWeight: FontWeight.bold,
     color: Colors.white,
+  },
+
+  // Transporter (Chành xe)
+  transporterNoneText: {
+    fontSize: FontSize.sm,
+    color: Colors.textTertiary,
+    fontStyle: 'italic',
+  },
+  transporterTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  transporterName: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+    flex: 1,
+    marginRight: 8,
+  },
+  transporterStatusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  transporterStatusText: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.bold,
+  },
+  transporterStatusUpdateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    borderRadius: BorderRadius.md,
+    paddingVertical: 10,
+    marginTop: 10,
+  },
+  transporterStatusUpdateText: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+  },
+  transporterStatusOptions: {
+    gap: 10,
+    marginTop: 8,
+  },
+  transporterStatusOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    padding: 12,
+    backgroundColor: Colors.background,
+  },
+  transporterStatusOptionActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primarySoft,
+  },
+  transporterStatusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginRight: 10,
+  },
+  transporterStatusOptionLabel: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.medium,
+    color: Colors.textPrimary,
+    flex: 1,
+  },
+  transporterStatusOptionLabelActive: {
+    color: Colors.primary,
+    fontWeight: FontWeight.bold,
   },
 });

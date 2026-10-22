@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Set;
 
 @Component
+@SuppressWarnings("null")
 public class AddressConverter {
 
     @Autowired private RegionCacheManager cacheManager;
@@ -137,11 +138,11 @@ public class AddressConverter {
                     legacyWard = findBestLegacyWard(bestWardText, legacyDistrict.getId());
                 }
             }
-            if (legacyWard == null && !wardText.isEmpty() && legacyProvince != null) {
-                legacyWard = findBestLegacyWardAcrossDistricts(wardText, legacyProvince.getId());
-                if (legacyWard != null && legacyDistrict == null) {
-                    legacyDistrict = legacyWard.getDistrict();
-                }
+        }
+        if (legacyWard == null && !wardText.isEmpty() && legacyProvince != null) {
+            legacyWard = findBestLegacyWardAcrossDistricts(wardText, legacyProvince.getId());
+            if (legacyWard != null && legacyDistrict == null) {
+                legacyDistrict = legacyWard.getDistrict();
             }
         }
 
@@ -262,7 +263,7 @@ public class AddressConverter {
                         }
                     }
                 }
-                if (bestScore >= 0.5) {
+                if (bestScore >= 0.5 && best != null) {
                     currentWard = best;
                     System.out.println("[AddressConverter] Fuzzy fallback found current ward: \""
                         + currentWard.getName() + "\" (sim=" + bestScore + ")");
@@ -477,7 +478,7 @@ public class AddressConverter {
                         }
                     }
                 }
-                if (bestScore >= 0.5) {
+                if (bestScore >= 0.5 && best != null) {
                     legacyWard = best;
                     System.out.println("[AddressConverter] Fuzzy fallback found legacy ward: \""
                         + legacyWard.getName() + "\" (sim=" + bestScore + ")");
@@ -522,7 +523,6 @@ public class AddressConverter {
 
         // Check if targetProvince was already set as fallback (from legacy data)
         String targetProvinceName = response.getTargetProvince();
-        Long targetProvinceCode = response.getTargetProvinceCode();
 
         if (province == null && targetProvinceName == null) {
             isPartial = true;
@@ -574,7 +574,6 @@ public class AddressConverter {
         boolean isPartial = false;
 
         String targetProvinceName = response.getTargetProvince();
-        Long targetProvinceCode = response.getTargetProvinceCode();
 
         if (province == null && targetProvinceName == null) {
             isPartial = true;

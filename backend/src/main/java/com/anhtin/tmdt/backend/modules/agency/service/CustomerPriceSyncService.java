@@ -38,8 +38,6 @@ public class CustomerPriceSyncService {
     @Autowired
     private PriceListService priceListService;
 
-    @Autowired
-    private AgencyPriceListRepository agencyPriceListRepository;
 
     @Async
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
@@ -58,7 +56,6 @@ public class CustomerPriceSyncService {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void syncAllPricesForPriceList(Long priceListId, Long changedById, String changeSource) {
         if (priceListId == null) return;
-        List<Long> agencyIds = priceListService.getAssignedAgencyIds(priceListId);
         // Note: For full accuracy, we should also find agencies whose Rank maps to this price list,
         // or ALL_AGENCY if it's the ALL_AGENCY price list.
         // For simplicity, we sync for all agencies to ensure consistency.
