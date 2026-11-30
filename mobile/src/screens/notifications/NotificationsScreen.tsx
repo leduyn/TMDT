@@ -1,40 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, ActivityIndicator, RefreshControl, TouchableOpacity,
 } from 'react-native';
-import { notificationApi } from '../../api/notification';
+import { useNotifications } from '../../context/NotificationContext';
 import type { NotificationDTO } from '../../types';
 
 export function NotificationsScreen() {
-  const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { notifications, unreadCount, loading, refreshNotifications, markAsRead, markAllAsRead } = useNotifications();
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => { loadNotifications(); }, []);
-
-  const loadNotifications = async () => {
-    try {
-      const data = await notificationApi.getAll();
-      setNotifications(data);
-    } catch {} finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
-  const handleMarkRead = async (id: number) => {
-    try {
-      await notificationApi.markRead(id);
-      setNotifications(prev =>
-        prev.map(n => n.id === id ? { ...n, read: true } : n),
-      );
-    } catch {}
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refreshNotifications();
+    setRefreshing(false);
   };
 
   const renderItem = ({ item }: { item: NotificationDTO }) => (
     <TouchableOpacity
       style={[styles.card, !item.read && styles.unreadCard]}
-      onPress={() => !item.read && handleMarkRead(item.id)}
+      onPress={() => !item.read && markAsRead(item.id)}
       activeOpacity={0.7}
     >
       <View style={styles.cardRow}>
@@ -48,17 +32,18 @@ export function NotificationsScreen() {
     </TouchableOpacity>
   );
 
-  if (loading) {
+  if (loading && notifications.length === 0) {
     return <View style={styles.center}><ActivityIndicator size="large" color="#2563eb" /></View>;
   }
-
-  const unreadCount = notifications.filter(n => !n.read).length;
 
   return (
     <View style={styles.container}>
       {unreadCount > 0 && (
         <View style={styles.unreadBanner}>
           <Text style={styles.unreadBannerText}>{unreadCount} thông báo chưa đọc</Text>
+          <TouchableOpacity onPress={markAllAsRead} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Text style={styles.markAllReadText}>Đọc tất cả</Text>
+          </TouchableOpacity>
         </View>
       )}
       <FlatList
@@ -66,7 +51,7 @@ export function NotificationsScreen() {
         keyExtractor={item => String(item.id)}
         renderItem={renderItem}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadNotifications(); }} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         ListEmptyComponent={<Text style={styles.empty}>Không có thông báo</Text>}
       />
     </View>
@@ -77,9 +62,15 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f3f4f6' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   unreadBanner: {
-    backgroundColor: '#2563eb', padding: 12, paddingHorizontal: 20,
+    backgroundColor: '#2563eb',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  unreadBannerText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  unreadBannerText: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  markAllReadText: { color: '#dbeafe', fontSize: 13, fontWeight: '700', textDecorationLine: 'underline' },
   list: { padding: 16 },
   card: {
     backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 8,

@@ -120,7 +120,8 @@ public class AttributeController {
     /** Core faceted search endpoint */
     @PostMapping("/products/search/faceted")
     public ResponseEntity<FacetedSearchResponse> facetedSearch(
-            @RequestBody FacetedSearchRequest request) {
-        return ResponseEntity.ok(attributeService.facetedSearch(request));
+            @RequestBody FacetedSearchRequest request,
+            org.springframework.security.core.Authentication authentication) {
+        return ResponseEntity.ok(attributeService.facetedSearch(request, authentication));
     }
 }

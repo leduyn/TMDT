@@ -38,7 +38,9 @@ import {
   Eye,
   Globe,
   Sparkles,
-  X
+  X,
+  Megaphone,
+  Star
 } from 'lucide-react';
 
 interface MenuItem {
@@ -89,6 +91,8 @@ const AVAILABLE_ICONS = [
   { name: 'BarChart', icon: BarChart, label: 'Báo cáo / Thống kê' },
   { name: 'BookOpen', icon: BookOpen, label: 'Hướng dẫn' },
   { name: 'Target', icon: Target, label: 'Mục tiêu' },
+  { name: 'Megaphone', icon: Megaphone, label: 'Banner / Quảng bá' },
+  { name: 'Star', icon: Star, label: 'Đánh giá sản phẩm' },
   { name: 'MapPin', icon: MapPin, label: 'Vị trí / Địa chỉ' },
   { name: 'ArrowUpDown', icon: ArrowUpDown, label: 'Yêu cầu nâng cấp' },
   { name: 'Settings', icon: Settings, label: 'Cài đặt' },
@@ -98,6 +102,7 @@ const DEFAULT_SYSTEM_PAGES = [
   { label: 'Trang chủ', url: '/', icon: 'Home' },
   { label: 'Tổng quan Dashboard', url: '/dashboard', icon: 'LayoutDashboard' },
   { label: 'Sản phẩm', url: '/products', icon: 'ShoppingBag' },
+  { label: 'Đánh giá sản phẩm', url: '/admin/reviews', icon: 'Star' },
   { label: 'Danh mục sản phẩm', url: '/categories', icon: 'Layers' },
   { label: 'Loại sản phẩm', url: '/product-types', icon: 'Layers' },
   { label: 'Bảng giá', url: '/price-lists', icon: 'ClipboardList' },
@@ -115,6 +120,8 @@ const DEFAULT_SYSTEM_PAGES = [
   { label: 'Khảo sát', url: '/survey/questions', icon: 'HelpCircle' },
   { label: 'Báo cáo khảo sát', url: '/survey/reports', icon: 'BarChart' },
   { label: 'Hướng dẫn hệ thống', url: '/admin/guides', icon: 'BookOpen' },
+  { label: 'Guide Targets', url: '/admin/guide-targets', icon: 'Target' },
+  { label: 'Quản lý Banner', url: '/admin/banners', icon: 'Megaphone' },
   { label: 'Cài đặt hệ thống', url: '/settings', icon: 'Settings' },
 ];
 

@@ -13,9 +13,11 @@ public class CreditDetailResponse {
     private double creditLimit;
     private double totalDebt;
     private double guaranteeDebt;
+    private double totalDepositedAmount; // Tổng nạp ký quỹ tích lũy
     private double vtcAvailable;
     private double vtcHold;
-    private double hmkd;           // Hạn mức khả dụng = creditLimit - (totalDebt + guaranteeDebt) + vtcAvailable
+    private double hmkd;           // Hạn mức khả dụng = creditLimit - (totalDebt + guaranteeDebt) + vtcAvailable - pendingOrdersAmount
+    private double pendingOrdersAmount; // Tổng giá trị đơn hàng đang chờ xác nhận / giữ hạn mức
     private int debtTermDays;
     private LocalDateTime updatedAt;
 
@@ -32,12 +34,16 @@ public class CreditDetailResponse {
     public void setTotalDebt(double totalDebt) { this.totalDebt = totalDebt; }
     public double getGuaranteeDebt() { return guaranteeDebt; }
     public void setGuaranteeDebt(double guaranteeDebt) { this.guaranteeDebt = guaranteeDebt; }
+    public double getTotalDepositedAmount() { return totalDepositedAmount; }
+    public void setTotalDepositedAmount(double totalDepositedAmount) { this.totalDepositedAmount = totalDepositedAmount; }
     public double getVtcAvailable() { return vtcAvailable; }
     public void setVtcAvailable(double vtcAvailable) { this.vtcAvailable = vtcAvailable; }
     public double getVtcHold() { return vtcHold; }
     public void setVtcHold(double vtcHold) { this.vtcHold = vtcHold; }
     public double getHmkd() { return hmkd; }
     public void setHmkd(double hmkd) { this.hmkd = hmkd; }
+    public double getPendingOrdersAmount() { return pendingOrdersAmount; }
+    public void setPendingOrdersAmount(double pendingOrdersAmount) { this.pendingOrdersAmount = pendingOrdersAmount; }
     public int getDebtTermDays() { return debtTermDays; }
     public void setDebtTermDays(int debtTermDays) { this.debtTermDays = debtTermDays; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
@@ -87,12 +93,18 @@ public class CreditDetailResponse {
     public static class CustomerDebtInfo {
         private Long   customerId;
         private String customerName;
+        private String customerCode;
+        private String customerPhone;
         private double totalDebt;
 
         public Long getCustomerId() { return customerId; }
         public void setCustomerId(Long customerId) { this.customerId = customerId; }
         public String getCustomerName() { return customerName; }
         public void setCustomerName(String customerName) { this.customerName = customerName; }
+        public String getCustomerCode() { return customerCode; }
+        public void setCustomerCode(String customerCode) { this.customerCode = customerCode; }
+        public String getCustomerPhone() { return customerPhone; }
+        public void setCustomerPhone(String customerPhone) { this.customerPhone = customerPhone; }
         public double getTotalDebt() { return totalDebt; }
         public void setTotalDebt(double totalDebt) { this.totalDebt = totalDebt; }
 
@@ -100,8 +112,19 @@ public class CreditDetailResponse {
             CustomerDebtInfo info = new CustomerDebtInfo();
             info.setCustomerId(a.getCustomer().getId());
             com.anhtin.tmdt.backend.modules.customer.entity.Customer c = a.getCustomer();
-            info.setCustomerName(c.getOrganizationName() != null ? 
-                c.getOrganizationName() : "");
+            String name = a.getCustomName();
+            if (name == null || name.isBlank()) {
+                name = c.getOrganizationName();
+            }
+            if (name == null || name.isBlank()) {
+                name = c.getReceiverName();
+            }
+            if (name == null || name.isBlank()) {
+                name = c.getCustomerCode();
+            }
+            info.setCustomerName(name != null && !name.isBlank() ? name : "Khách hàng #" + c.getId());
+            info.setCustomerCode(c.getCustomerCode());
+            info.setCustomerPhone(a.getCustomPhone() != null && !a.getCustomPhone().isBlank() ? a.getCustomPhone() : c.getReceiverPhone());
             info.setTotalDebt(a.getTotalDebt());
             return info;
         }
@@ -195,9 +218,31 @@ public class CreditDetailResponse {
                                             Map<Long, String> orderReceiverTypes,
                                             List<com.anhtin.tmdt.backend.modules.agency.entity.AgencyCustomerAssignment> assignments,
                                             com.anhtin.tmdt.backend.modules.credit.entity.DepositContract depositContract) {
+        return from(credit, debts, ledger, orderReceiverTypes, assignments, depositContract, 0.0);
+    }
+
+    public static CreditDetailResponse from(AgentCredit credit,
+                                            List<OverdueDebt> debts,
+                                            List<CreditLedger> ledger,
+                                            Map<Long, String> orderReceiverTypes,
+                                            List<com.anhtin.tmdt.backend.modules.agency.entity.AgencyCustomerAssignment> assignments,
+                                            com.anhtin.tmdt.backend.modules.credit.entity.DepositContract depositContract,
+                                            double pendingOrdersAmount) {
+        return from(credit, debts, ledger, orderReceiverTypes, assignments, depositContract, pendingOrdersAmount, 0.0);
+    }
+
+    public static CreditDetailResponse from(AgentCredit credit,
+                                            List<OverdueDebt> debts,
+                                            List<CreditLedger> ledger,
+                                            Map<Long, String> orderReceiverTypes,
+                                            List<com.anhtin.tmdt.backend.modules.agency.entity.AgencyCustomerAssignment> assignments,
+                                            com.anhtin.tmdt.backend.modules.credit.entity.DepositContract depositContract,
+                                            double pendingOrdersAmount,
+                                            double totalDepositedAmount) {
         CreditDetailResponse r = new CreditDetailResponse();
         r.setAgencyId(credit.getAgency().getId());
         r.setCreditLimit(credit.getCreditLimit());
+        r.setTotalDepositedAmount(totalDepositedAmount);
 
         // Floor debts at 0, shift negative customer debt into vtcAvailable
         double totalDebt = Math.max(0, credit.getTotalDebt());
@@ -220,7 +265,8 @@ public class CreditDetailResponse {
         r.setGuaranteeDebt(guaranteeDebt);
         r.setVtcAvailable(vtcAvailable + excessFromCustomers);
         r.setVtcHold(credit.getVtcHold());
-        r.setHmkd(credit.getCreditLimit() - (totalDebt + guaranteeDebt) + vtcAvailable + excessFromCustomers);
+        r.setPendingOrdersAmount(pendingOrdersAmount);
+        r.setHmkd(credit.getCreditLimit() - (totalDebt + guaranteeDebt) + vtcAvailable + excessFromCustomers - pendingOrdersAmount);
         r.setDebtTermDays(credit.getDebtTermDays() != null ? credit.getDebtTermDays() : 30);
         r.setUpdatedAt(credit.getUpdatedAt());
         r.setOverdueDebts(debts.stream().map(OverdueDebtInfo::from).toList());
@@ -247,6 +293,7 @@ public class CreditDetailResponse {
         r.setGuaranteeDebt(0.0);
         r.setVtcAvailable(0.0);
         r.setVtcHold(0.0);
+        r.setPendingOrdersAmount(0.0);
         r.setHmkd(0.0);
         r.setDebtTermDays(30);
         r.setOverdueDebts(List.of());

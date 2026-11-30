@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { agencyApi, AgencyDTO } from '@/lib/api';
 import {
   gamificationApi,
   gamificationAdminApi,
@@ -166,7 +167,8 @@ const buildSpelExpression = (conds: ConditionRow[], logic: string): string => {
 };
 
 export default function LoyaltyPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading, isCompany } = useAuth();
+  const isAdmin = isCompany || user?.roles?.some((r: string) => r === 'ROLE_ADMIN' || r === 'ROLE_COMPANY') || (user as any)?.role === 'ADMIN' || (user as any)?.role === 'COMPANY';
   const [activeTab, setActiveTab] = useState(0);
   const [profile, setProfile] = useState<GamificationProfile | null>(null);
   const [allBadges, setAllBadges] = useState<BadgeInfo[]>([]);
@@ -226,29 +228,85 @@ export default function LoyaltyPage() {
   const [newLevel, setNewLevel] = useState({ levelNumber: 1, name: '', minPoints: 0, minOrders: 0, minRevenue: 0 });
   const [levelMsg, setLevelMsg] = useState('');
 
-  const customerId = user?.id;
+  // Agency state for Admin view
+  const [agencies, setAgencies] = useState<AgencyDTO[]>([]);
+  const [selectedAgencyId, setSelectedAgencyId] = useState<number | null>(null);
+
+  // Sync historical state
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+
+  const targetId = isAdmin ? (selectedAgencyId ?? 1) : ((user as any)?.agencyId ?? user?.id ?? 1);
+
+  useEffect(() => {
+    if (isAdmin) {
+      agencyApi.getAll().then((data) => {
+        if (data && data.length > 0) {
+          setAgencies(data);
+          if (selectedAgencyId === null) {
+            setSelectedAgencyId(data[0].id);
+          }
+        }
+      }).catch(err => console.error('Lỗi tải danh sách đại lý:', err));
+    }
+  }, [isAdmin, selectedAgencyId]);
 
   const loadData = useCallback(async () => {
-    if (!customerId) return;
+    if (authLoading) return;
     setLoading(true);
     setError(null);
     try {
-      const [prof, badges, lb, evRules] = await Promise.all([
-        gamificationApi.getProfile(customerId),
-        gamificationApi.getAllBadges(customerId),
-        gamificationApi.getLeaderboard(50),
-        gamificationApi.getEvaluatedRules(customerId),
-      ]);
-      setProfile(prof);
-      setAllBadges(badges);
-      setLeaderboard(lb);
-      setEvaluatedRules(evRules);
+      // 1. Tải bảng xếp hạng và danh sách huy hiệu chung (hoạt động độc lập)
+      try {
+        const [lb, badges] = await Promise.all([
+          gamificationApi.getLeaderboard(50).catch(() => []),
+          gamificationApi.getAllBadges(targetId).catch(() => []),
+        ]);
+        setLeaderboard(lb || []);
+        setAllBadges(badges || []);
+      } catch (err) {
+        console.error('Lỗi tải leaderboard/badges:', err);
+      }
+
+      // 2. Tải hồ sơ thi đua của Đại lý (nếu có targetId)
+      if (targetId) {
+        try {
+          const prof = await gamificationApi.getProfile(targetId);
+          setProfile(prof);
+        } catch (err) {
+          console.warn('Không thể tải profile, áp dụng hồ sơ mặc định:', err);
+          setProfile({
+            customerId: targetId,
+            customerName: `Đại lý #${targetId}`,
+            pointsBalance: 0,
+            totalEarned: 0,
+            levelNumber: 1,
+            levelName: 'Hội viên Đồng',
+            totalOrders: 0,
+            totalRevenue: 0,
+            nextLevelMinPoints: null,
+            nextLevelMinOrders: null,
+            nextLevelMinRevenue: null,
+            nextLevelName: null,
+            earnedBadges: [],
+            titles: [],
+            certificates: [],
+          });
+        }
+
+        try {
+          const evRules = await gamificationApi.getEvaluatedRules(targetId);
+          setEvaluatedRules(evRules || []);
+        } catch {
+          setEvaluatedRules([]);
+        }
+      }
     } catch (e: any) {
       setError(e.message || 'Lỗi tải dữ liệu');
     } finally {
       setLoading(false);
     }
-  }, [customerId]);
+  }, [targetId, authLoading]);
 
   const loadAdminData = useCallback(async () => {
     try {
@@ -293,7 +351,7 @@ export default function LoyaltyPage() {
   };
 
   useEffect(() => { loadData(); }, [loadData]);
-  useEffect(() => { if (activeTab === 3) loadAdminData(); }, [activeTab, loadAdminData]);
+  useEffect(() => { if (activeTab === 3 || isAdmin) loadAdminData(); }, [activeTab, isAdmin, loadAdminData]);
   useEffect(() => { buildPreviewSql(); }, [svAgg, svTable, svColumn, svJoinTable, svJoinOn, svJoinType, svWhere]);
 
   if (loading) return (
@@ -305,14 +363,7 @@ export default function LoyaltyPage() {
     </div>
   );
 
-  if (error) return (
-    <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ textAlign: 'center', color: 'var(--danger)' }}>
-        <div style={{ fontSize: 40, marginBottom: 12 }}>⚠️</div>
-        <div>{error}</div>
-      </div>
-    </div>
-  );
+
 
   const LEVEL_ICONS: Record<number, string> = { 1: '🥉', 2: '🥈', 3: '🥇', 4: '💎' };
   const levelIcon = LEVEL_ICONS[profile?.levelNumber ?? 1] ?? '🎖️';
@@ -402,6 +453,20 @@ export default function LoyaltyPage() {
     } catch (e: any) { alert('❌ ' + e.message); }
   };
 
+  const handleSyncHistorical = async () => {
+    setSyncing(true);
+    setSyncMsg('');
+    try {
+      const res = await gamificationAdminApi.syncHistoricalOrders();
+      setSyncMsg(`✅ Đồng bộ thành công: ${res.totalAgencies ?? 1} đại lý, ${res.totalOrders} đơn hàng, ${res.totalRevenue?.toLocaleString('vi-VN')} đ, ${res.pointsBalance?.toLocaleString('vi-VN')} điểm!`);
+      await loadData();
+    } catch (e: any) {
+      setSyncMsg('❌ ' + e.message);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const handleSaveSpelVar = async () => {
     if (!svName) { setSvMsg('❌ Vui lòng nhập tên biến.'); return; }
     const sql = buildPreviewSql();
@@ -462,6 +527,23 @@ export default function LoyaltyPage() {
 
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: '24px 16px' }}>
+      {error && (
+        <div style={{
+          background: 'rgba(239,68,68,0.1)',
+          border: '1px solid rgba(239,68,68,0.3)',
+          color: '#ef4444',
+          padding: '12px 16px',
+          borderRadius: 12,
+          marginBottom: 16,
+          fontSize: 13,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+        }}>
+          <span>⚠️</span>
+          <span>{error}</span>
+        </div>
+      )}
       {/* HEADER */}
       <div style={{
         background: 'linear-gradient(135deg, rgba(99,102,241,0.15), rgba(139,92,246,0.10))',
@@ -483,7 +565,68 @@ export default function LoyaltyPage() {
             <span style={{ fontSize: 12, padding: '4px 12px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.25)', borderRadius: 20, color: '#34d399' }}>
               📦 {profile?.totalOrders} đơn hàng
             </span>
+            {isAdmin && (
+              <button
+                onClick={handleSyncHistorical}
+                disabled={syncing}
+                style={{
+                  fontSize: 12,
+                  padding: '4px 14px',
+                  background: 'rgba(99,102,241,0.25)',
+                  border: '1px solid rgba(99,102,241,0.6)',
+                  borderRadius: 20,
+                  color: '#c7d2fe',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  transition: 'all 0.2s'
+                }}
+              >
+                {syncing ? '⏳ Đang đồng bộ...' : '🔄 Đồng bộ đơn hàng vào tích điểm'}
+              </button>
+            )}
+            {isAdmin && agencies.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginTop: 10 }}>
+                <span style={{ fontSize: 13, color: '#94a3b8', fontWeight: 600 }}>🏢 Chọn Đại lý xem thi đua:</span>
+                <select
+                  value={selectedAgencyId ?? agencies[0]?.id}
+                  onChange={(e) => setSelectedAgencyId(Number(e.target.value))}
+                  style={{
+                    background: 'rgba(30, 41, 59, 0.95)',
+                    border: '1px solid rgba(99, 102, 241, 0.5)',
+                    borderRadius: 8,
+                    color: '#f8fafc',
+                    padding: '6px 14px',
+                    fontSize: 13,
+                    cursor: 'pointer',
+                    outline: 'none',
+                    fontWeight: 600,
+                  }}
+                >
+                  {agencies.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code ? `[${a.code}] ` : ''}{a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
+          {syncMsg && (
+            <div style={{
+              padding: '6px 12px',
+              background: syncMsg.startsWith('✅') ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)',
+              border: `1px solid ${syncMsg.startsWith('✅') ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}`,
+              borderRadius: 8,
+              fontSize: 12,
+              color: syncMsg.startsWith('✅') ? '#34d399' : '#f87171',
+              marginTop: 10
+            }}>
+              {syncMsg}
+            </div>
+          )}
         </div>
         {/* Quick stats */}
         <div style={{ display: 'flex', gap: 16 }}>
@@ -620,7 +763,7 @@ export default function LoyaltyPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {leaderboard.map((entry, idx) => {
               const isTop1 = idx === 0, isTop2 = idx === 1, isTop3 = idx === 2;
-              const isSelf = entry.customerId === customerId;
+              const isSelf = entry.customerId === targetId;
               return (
                 <div key={entry.customerId} style={{
                   display: 'flex', alignItems: 'center', gap: 16,

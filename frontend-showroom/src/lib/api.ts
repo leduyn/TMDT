@@ -1,4 +1,4 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://192.168.1.45:8080'
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://192.168.1.31:8080'
 
 const MAX_RETRIES = 1
 const RETRY_DELAY = 500

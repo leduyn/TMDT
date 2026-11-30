@@ -8,6 +8,7 @@ public class CustomerDTO {
     private Long userId;
     private String organizationName;
     private String taxCode;
+    private String email;
     private String shippingAddress;
     private String billingAddress;
     private String receiverName;
@@ -26,6 +27,7 @@ public class CustomerDTO {
         this.userId = customer.getUserId();
         this.organizationName = customer.getOrganizationName();
         this.taxCode = customer.getTaxCode();
+        this.email = customer.getEmail();
         this.shippingAddress = customer.getShippingAddress();
         this.billingAddress = customer.getBillingAddress();
         this.receiverName = customer.getReceiverName();
@@ -52,6 +54,8 @@ public class CustomerDTO {
     public void setOrganizationName(String organizationName) { this.organizationName = organizationName; }
     public String getTaxCode() { return taxCode; }
     public void setTaxCode(String taxCode) { this.taxCode = taxCode; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
     public String getShippingAddress() { return shippingAddress; }
     public void setShippingAddress(String shippingAddress) { this.shippingAddress = shippingAddress; }
     public String getBillingAddress() { return billingAddress; }

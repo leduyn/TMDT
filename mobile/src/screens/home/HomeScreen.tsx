@@ -10,26 +10,53 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useBuyer } from '../../context/BuyerContext';
+import { useFavorites } from '../../context/FavoritesContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { dashboardApi } from '../../api/notification';
 import { productApi } from '../../api/product';
 import { promotionApi } from '../../api/promotion';
+import { bannerApi, type BannerRuntimeDTO } from '../../api/banner';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
 import type { ProductDTO, DashboardDTO, PromotionDTO } from '../../types';
 import { resolveImageUrl, formatPrice } from '../../utils';
 import { PromotionStrip } from '../../components/PromotionStrip';
+import { HomeBannerCarousel } from '../../components/HomeBannerCarousel';
+import { BuyerSelectorModal } from '../../components/BuyerSelectorModal';
+import { loyaltyApi } from '../../api/loyalty';
+import type { GamificationProfileDTO } from '../../types/loyalty';
 
 const { width } = Dimensions.get('window');
 
 export function HomeScreen({ navigation }: any) {
-  const { user, logout, agencyId, isStaff, canViewPromotions } = useAuth();
+  const { user, logout, agencyId, isStaff, canViewPromotions, userRole, agencyType } = useAuth();
   const { totalItems, addItem } = useCart();
-  const { selectedCustomer } = useBuyer();
+  const { selectedCustomer, isBuyerInitialized } = useBuyer();
+  const { favoriteCount, isFavorited, toggleFavorite } = useFavorites();
+  const { unreadCount } = useNotifications();
   const [dashboard, setDashboard] = useState<DashboardDTO | null>(null);
   const [products, setProducts] = useState<ProductDTO[]>([]);
   const [promotions, setPromotions] = useState<PromotionDTO[]>([]);
+  const [homeBanners, setHomeBanners] = useState<BannerRuntimeDTO[]>([]);
+  const [loyaltyProfile, setLoyaltyProfile] = useState<GamificationProfileDTO | null>(null);
   const [loadingPromotions, setLoadingPromotions] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showBuyerModal, setShowBuyerModal] = useState(false);
+  const initialModalPrompted = React.useRef(false);
+
+  // Tự động mở modal chọn người mua khi khởi động app nếu là tài khoản Đại lý BÁN SỈ chưa chọn
+  useEffect(() => {
+    if (
+      isBuyerInitialized &&
+      agencyType === 'WHOLESALE' &&
+      !initialModalPrompted.current &&
+      (userRole === 'ROLE_AGENCY' || agencyId) &&
+      !selectedCustomer
+    ) {
+      initialModalPrompted.current = true;
+      setShowBuyerModal(true);
+    }
+  }, [isBuyerInitialized, userRole, agencyId, agencyType, selectedCustomer]);
 
   useEffect(() => {
     loadData();
@@ -38,15 +65,23 @@ export function HomeScreen({ navigation }: any) {
   const loadData = async () => {
     try {
       const customerId = selectedCustomer?.id;
-      const [dash, prods, promos] = await Promise.all([
+      const [dash, prods, promos, banners] = await Promise.all([
         dashboardApi.getDashboard().catch(() => null),
         productApi.getAll(agencyId ?? undefined, customerId).catch(() => []),
         promotionApi.getForAgencyAndPlatform(agencyId ?? undefined)
           .then((data) => { setPromotions(data); setLoadingPromotions(false); })
           .catch(() => { setPromotions([]); setLoadingPromotions(false); }),
+        bannerApi.getRuntime('HOME').catch(() => []),
       ]);
       if (dash) setDashboard(dash);
       if (prods) setProducts(prods);
+      if (banners) setHomeBanners(banners);
+      const effectiveAid =
+        agencyId ||
+        (user?.agencyId ?? null) ||
+        (user?.agencyIds?.[0] ? Number(user.agencyIds[0]) : null) ||
+        1;
+      loyaltyApi.getProfile(effectiveAid).then(setLoyaltyProfile).catch(() => {});
     } catch (err) {
       console.log('Error loading home data:', err);
       setLoadingPromotions(false);
@@ -91,24 +126,48 @@ export function HomeScreen({ navigation }: any) {
             <Text style={styles.headerTitle} numberOfLines={1}>
               {user?.displayName || user?.organizationName || user?.username || 'B2B Connect'}
             </Text>
-            {selectedCustomer && (
+            {agencyType === 'WHOLESALE' && (userRole === 'ROLE_AGENCY' || agencyId) ? (
               <TouchableOpacity
-                onPress={() => navigation.navigate('Welcome')}
+                onPress={() => setShowBuyerModal(true)}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 activeOpacity={0.8}
+                style={styles.headerBuyerPill}
               >
-                <Text style={styles.headerBuyer} numberOfLines={1}>
-                  <Ionicons name="person-outline" size={12} color="rgba(255,255,255,0.85)" /> Người mua:{' '}
-                  {selectedCustomer.organizationName || `KH-${selectedCustomer.id}`}
+                <Ionicons name="people-outline" size={12} color="#ffffff" />
+                <Text style={styles.headerBuyerText} numberOfLines={1}>
+                  {selectedCustomer
+                    ? `Đặt thay: ${selectedCustomer.organizationName || selectedCustomer.receiverName || `KH-${selectedCustomer.id}`}`
+                    : 'Chọn người mua đặt thay'}
                 </Text>
+                <Ionicons name="chevron-down" size={11} color="rgba(255,255,255,0.85)" />
               </TouchableOpacity>
-            )}
+            ) : null}
           </View>
         </View>
         <View style={styles.headerRight}>
+          <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.navigate('FavoriteProducts')}>
+            <Ionicons name="heart-outline" size={24} color={Colors.white} />
+            {favoriteCount > 0 ? (
+              <View style={styles.favBadge}>
+                <Text style={styles.favBadgeText}>{favoriteCount > 99 ? '99+' : favoriteCount}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.navigate('MainTabs', { screen: 'Cart' })}>
+            <Ionicons name="cart-outline" size={24} color={Colors.white} />
+            {totalItems > 0 ? (
+              <View style={styles.cartBadge}>
+                <Text style={styles.favBadgeText}>{totalItems > 99 ? '99+' : totalItems}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
           <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.navigate('Notifications')}>
             <Ionicons name="notifications-outline" size={24} color={Colors.white} />
-            <View style={styles.notiBadge} />
+            {unreadCount > 0 ? (
+              <View style={styles.notiBadgeCount}>
+                <Text style={styles.favBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.avatarContainer}
@@ -147,28 +206,59 @@ export function HomeScreen({ navigation }: any) {
           </View>
         </View>
 
-        {/* Hero Banner Section */}
-        {(!isStaff || canViewPromotions) && (
-        <View style={styles.heroSection}>
-          <LinearGradient
-            colors={[Colors.gradientStart, Colors.gradientEnd]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0.8 }}
-            style={styles.heroBg}
+        {/* Loyalty Quick Banner */}
+        {loyaltyProfile && (
+          <TouchableOpacity
+            style={styles.loyaltyHomeBar}
+            onPress={() => navigation.navigate('Loyalty')}
+            activeOpacity={0.85}
           >
-            <View style={styles.heroBadge}>
-              <Text style={styles.heroBadgeText}>ƯU ĐÃI THÁNG 10</Text>
+            <View style={styles.loyaltyHomeLeft}>
+              <Text style={styles.loyaltyHomeEmoji}>
+                {loyaltyProfile.levelNumber === 4 ? '💎' : loyaltyProfile.levelNumber === 3 ? '🥇' : loyaltyProfile.levelNumber === 2 ? '🥈' : '🥉'}
+              </Text>
+              <Text style={styles.loyaltyHomeTier}>{loyaltyProfile.levelName}</Text>
+              <View style={styles.loyaltyHomeRankPill}>
+                <Text style={styles.loyaltyHomeRankText}>Hạng #{loyaltyProfile.ranking || 1}</Text>
+              </View>
+              <Text style={styles.loyaltyHomeDot}>•</Text>
+              <Text style={styles.loyaltyHomePoints}>
+                {loyaltyProfile.pointsBalance.toLocaleString('vi-VN')} PTS
+              </Text>
             </View>
-            <Text style={styles.heroTitle}>Gói Giải Pháp Agency{'\n'}Tiết Kiệm Đến 30%</Text>
-            <Text style={styles.heroSub}>Tối ưu hóa nguồn hàng cho các đại lý Platinum với chiết khấu độc quyền.</Text>
-            <TouchableOpacity
-              style={styles.heroBtn}
-              onPress={() => navigation.navigate('Promotions')}
-            >
-              <Text style={styles.heroBtnText}>Xem Chi Tiết</Text>
-            </TouchableOpacity>
-          </LinearGradient>
-        </View>
+            <View style={styles.loyaltyHomeRight}>
+              <Text style={styles.loyaltyHomeAction}>Đổi quà & Xếp hạng</Text>
+              <Ionicons name="chevron-forward" size={14} color={Colors.accent} />
+            </View>
+          </TouchableOpacity>
+        )}
+
+        {/* Hero Banner Section */}
+        {homeBanners.length > 0 ? (
+          <HomeBannerCarousel banners={homeBanners} navigation={navigation} />
+        ) : (
+          (!isStaff || canViewPromotions) && (
+            <View style={styles.heroSection}>
+              <LinearGradient
+                colors={[Colors.gradientStart, Colors.gradientEnd]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0.8 }}
+                style={styles.heroBg}
+              >
+                <View style={styles.heroBadge}>
+                  <Text style={styles.heroBadgeText}>ƯU ĐÃI THÁNG 10</Text>
+                </View>
+                <Text style={styles.heroTitle}>Gói Giải Pháp Agency{'\n'}Tiết Kiệm Đến 30%</Text>
+                <Text style={styles.heroSub}>Tối ưu hóa nguồn hàng cho các đại lý Platinum với chiết khấu độc quyền.</Text>
+                <TouchableOpacity
+                  style={styles.heroBtn}
+                  onPress={() => navigation.navigate('Promotions')}
+                >
+                  <Text style={styles.heroBtnText}>Xem Chi Tiết</Text>
+                </TouchableOpacity>
+              </LinearGradient>
+            </View>
+          )
         )}
 
         {/* CTKM (Promotions) Section */}
@@ -225,6 +315,15 @@ export function HomeScreen({ navigation }: any) {
               <Ionicons name="ribbon-outline" size={32} color="#0284C7" />
               <Text style={[styles.bentoMiniTitle, { color: '#0369A1' }]}>Thương hiệu</Text>
             </TouchableOpacity>
+
+            {/* Bento Item 4: Orders Tracking (Green Accent) */}
+            <TouchableOpacity
+              style={[styles.bentoCardMini, { backgroundColor: '#DCFCE7', borderColor: '#16A34A' }]}
+              onPress={() => navigation.navigate('OrderTracking')}
+            >
+              <Ionicons name="cube-outline" size={32} color="#16A34A" />
+              <Text style={[styles.bentoMiniTitle, { color: '#15803D' }]}>Đơn hàng</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -250,7 +349,7 @@ export function HomeScreen({ navigation }: any) {
               const displayPrice = p.appliedPrice ?? p.price;
               const oldPrice = p.oldAppliedPrice;
               const isContactPrice = displayPrice === null || displayPrice === undefined || displayPrice === -1;
-              const hasDiscount = !isContactPrice && oldPrice && oldPrice > displayPrice;
+              const hasDiscount = Boolean(!isContactPrice && oldPrice && oldPrice > displayPrice);
               const discountPercent = hasDiscount ? Math.round(((oldPrice - displayPrice) / oldPrice) * 100) : 0;
               const isOutOfStock = p.stockQuantity === 0;
 
@@ -271,6 +370,17 @@ export function HomeScreen({ navigation }: any) {
                         <Text style={styles.discountText}>-{discountPercent}%</Text>
                       </View>
                     )}
+                    <TouchableOpacity
+                      style={styles.heartFloating}
+                      onPress={() => toggleFavorite(p.id)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons
+                        name={isFavorited(p.id) || p.favorited ? 'heart' : 'heart-outline'}
+                        size={17}
+                        color={isFavorited(p.id) || p.favorited ? '#e11d48' : Colors.textSecondary}
+                      />
+                    </TouchableOpacity>
                     {!isContactPrice && (
                       <TouchableOpacity
                         style={styles.addCartFloating}
@@ -292,11 +402,24 @@ export function HomeScreen({ navigation }: any) {
                     </View>
 
                     <View style={styles.prodFooter}>
-                      <Text style={[styles.stockText, isOutOfStock && styles.outOfStockText]}>
-                        <Ionicons name={isOutOfStock ? "close-circle-outline" : "cube-outline"} size={11} />
-                        {' '}{isOutOfStock ? 'Hết hàng' : `Còn ${p.stockQuantity ?? 10}`}
-                      </Text>
-                      <Text style={styles.tierText}>Agency: Tier 1</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons
+                          name={isOutOfStock ? "close-circle-outline" : "cube-outline"}
+                          size={11}
+                          color={isOutOfStock ? "#EF4444" : "#6B7280"}
+                        />
+                        <Text style={[styles.stockText, isOutOfStock && styles.outOfStockText]}>
+                          {isOutOfStock ? 'Hết hàng' : `Còn ${p.stockQuantity ?? 10}`}
+                        </Text>
+                      </View>
+                      {(p.averageRating ?? 0) > 0 ? (
+                        <View style={styles.ratingMini}>
+                          <Ionicons name="star" size={11} color="#F59E0B" />
+                          <Text style={styles.ratingMiniText}>{p.averageRating?.toFixed(1)}</Text>
+                        </View>
+                      ) : (
+                        <Text style={styles.tierText}>Agency: Tier 1</Text>
+                      )}
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -319,7 +442,10 @@ export function HomeScreen({ navigation }: any) {
                     <Text style={styles.prodOldPrice}>2.880.000đ</Text>
                   </View>
                   <View style={styles.prodFooter}>
-                    <Text style={styles.stockText}><Ionicons name="cube-outline" size={11} /> Còn 45</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Ionicons name="cube-outline" size={11} color="#6B7280" />
+                      <Text style={styles.stockText}>Còn 45</Text>
+                    </View>
                     <Text style={styles.tierText}>Agency: Tier 1</Text>
                   </View>
                 </View>
@@ -337,7 +463,10 @@ export function HomeScreen({ navigation }: any) {
                     <Text style={styles.prodPrice}>4.120.000đ</Text>
                   </View>
                   <View style={styles.prodFooter}>
-                    <Text style={styles.stockText}><Ionicons name="cube-outline" size={11} /> Còn 12</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Ionicons name="cube-outline" size={11} color="#6B7280" />
+                      <Text style={styles.stockText}>Còn 12</Text>
+                    </View>
                     <Text style={styles.tierText}>Agency: Tier 1</Text>
                   </View>
                 </View>
@@ -388,6 +517,13 @@ export function HomeScreen({ navigation }: any) {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      {agencyType === 'WHOLESALE' && (
+        <BuyerSelectorModal
+          visible={showBuyerModal}
+          onClose={() => setShowBuyerModal(false)}
+        />
+      )}
     </SafeScreen>
   );
 }
@@ -428,6 +564,24 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.85)',
     marginTop: 2,
   },
+  headerBuyerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+    alignSelf: 'flex-start',
+    marginTop: 3,
+    gap: 4,
+    maxWidth: '95%',
+  },
+  headerBuyerText: {
+    fontSize: 11,
+    fontWeight: FontWeight.semibold,
+    color: '#ffffff',
+    flexShrink: 1,
+  },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -445,6 +599,47 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: Colors.error,
+  },
+  notiBadgeCount: {
+    position: 'absolute',
+    top: 0,
+    right: -2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#EF4444',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 3,
+  },
+  cartBadge: {
+    position: 'absolute',
+    top: 0,
+    right: -2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#EF4444',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 3,
+  },
+  favBadge: {
+    position: 'absolute',
+    top: 0,
+    right: -2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#e11d48',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 3,
+  },
+  favBadgeText: {
+    color: Colors.white,
+    fontSize: 9,
+    fontWeight: FontWeight.bold,
   },
   avatarContainer: {
     width: 36,
@@ -481,6 +676,64 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     borderWidth: 1.5,
     borderColor: Colors.border,
+  },
+  loyaltyHomeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    marginBottom: Spacing.md,
+  },
+  loyaltyHomeLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  loyaltyHomeEmoji: {
+    fontSize: 16,
+    marginRight: 4,
+  },
+  loyaltyHomeTier: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.bold,
+    color: '#92400E',
+  },
+  loyaltyHomeRankPill: {
+    backgroundColor: '#FDE68A',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: BorderRadius.full,
+    marginLeft: 5,
+  },
+  loyaltyHomeRankText: {
+    fontSize: 10,
+    fontWeight: FontWeight.bold,
+    color: '#78350F',
+  },
+  loyaltyHomeDot: {
+    fontSize: FontSize.xs,
+    color: '#D97706',
+    marginHorizontal: 5,
+  },
+  loyaltyHomePoints: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.extrabold,
+    color: '#B45309',
+  },
+  loyaltyHomeRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  loyaltyHomeAction: {
+    fontSize: 11,
+    fontWeight: FontWeight.semibold,
+    color: Colors.accent,
+    marginRight: 2,
   },
   searchIcon: {
     marginRight: Spacing.sm,
@@ -692,6 +945,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     ...Shadow.sm,
+  },
+  heartFloating: {
+    position: 'absolute',
+    top: Spacing.sm,
+    right: Spacing.sm,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...Shadow.sm,
+  },
+  ratingMini: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  ratingMiniText: {
+    fontSize: 11,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textSecondary,
   },
   prodInfo: {
     padding: Spacing.md,

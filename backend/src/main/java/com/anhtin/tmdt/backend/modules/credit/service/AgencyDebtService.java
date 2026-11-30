@@ -35,6 +35,9 @@ public class AgencyDebtService {
     @Autowired
     private AgencyRepository agencyRepository;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.customer.repository.CustomerRepository customerRepository;
+
     @Transactional
     public void createDebtsForOrder(Order order) {
         if (order.getAgency() == null) return;
@@ -53,7 +56,7 @@ public class AgencyDebtService {
         LocalDateTime dueDate = now.plusDays(termDays);
 
         Customer customer = order.getCustomer();
-        String cusCode = customer != null ? customer.getOrganizationName() : "";
+        String cusCode = customer != null && customer.getCustomerCode() != null ? customer.getCustomerCode() : (customer != null ? customer.getOrganizationName() : "");
         String cusName = customer != null ? 
             (customer.getOrganizationName() != null ? customer.getOrganizationName() : "") : "";
         String cusLevel = "";
@@ -66,6 +69,7 @@ public class AgencyDebtService {
         if (productValue > 0) {
             AgencyDebt prodDebt = new AgencyDebt();
             prodDebt.setAgency(order.getAgency());
+            prodDebt.setCustomer(customer);
             prodDebt.setOrder(order);
             prodDebt.setAgencyCode(agencyCode);
             prodDebt.setAgencyName(agencyName);
@@ -101,6 +105,7 @@ public class AgencyDebtService {
         if (deliveryFee > 0) {
             AgencyDebt feeDebt = new AgencyDebt();
             feeDebt.setAgency(order.getAgency());
+            feeDebt.setCustomer(customer);
             feeDebt.setOrder(order);
             feeDebt.setAgencyCode(agencyCode);
             feeDebt.setAgencyName(agencyName);
@@ -134,6 +139,10 @@ public class AgencyDebtService {
 
     public List<AgencyDebt> getDebtsByAgency(Long agencyId) {
         return agencyDebtRepository.findByAgencyIdOrderByRecordingDateDesc(agencyId);
+    }
+
+    public List<AgencyDebt> getDebtsByCustomer(Long customerId) {
+        return agencyDebtRepository.findByCustomerIdOrderByRecordingDateDesc(customerId);
     }
 
     public List<AgencyDebt> getDebtsByOrder(Long orderId) {
@@ -225,6 +234,15 @@ public class AgencyDebtService {
                     Long cId = order.getCustomer().getId();
                     customerDebtMap.merge(cId, remaining, Double::sum);
                 }
+            } else if (debt.getCustomer() != null) {
+                boolean isOverdue = debt.getDueDate() != null && debt.getDueDate().isBefore(now);
+                if (isOverdue) {
+                    calculatedVtcHold += remaining;
+                } else {
+                    calculatedGuaranteeDebt += remaining;
+                }
+                Long cId = debt.getCustomer().getId();
+                customerDebtMap.merge(cId, remaining, Double::sum);
             } else {
                 // Nợ của chính đại lý
                 calculatedAgencyDebt += remaining;
@@ -255,10 +273,34 @@ public class AgencyDebtService {
         // Cập nhật nợ của từng khách hàng được gán
         List<com.anhtin.tmdt.backend.modules.agency.entity.AgencyCustomerAssignment> assignments = 
             agencyCustomerAssignmentRepository.findByAgencyId(agencyId);
+        java.util.Set<Long> assignedCustomerIds = assignments.stream()
+            .map(a -> a.getCustomer().getId())
+            .collect(java.util.stream.Collectors.toSet());
+
         for (var assignment : assignments) {
             Double cusDebt = customerDebtMap.getOrDefault(assignment.getCustomer().getId(), 0.0);
             assignment.setTotalDebt(Math.max(0, cusDebt));
             agencyCustomerAssignmentRepository.save(assignment);
+        }
+
+        // Tự động gán khách hàng nếu phát sinh nợ nhưng chưa có trong danh sách phân công
+        for (Map.Entry<Long, Double> entry : customerDebtMap.entrySet()) {
+            Long cId = entry.getKey();
+            if (!assignedCustomerIds.contains(cId)) {
+                customerRepository.findById(cId).ifPresent(c -> {
+                    com.anhtin.tmdt.backend.modules.agency.entity.AgencyCustomerAssignment newAssign = 
+                        new com.anhtin.tmdt.backend.modules.agency.entity.AgencyCustomerAssignment();
+                    newAssign.setAgency(credit.getAgency());
+                    newAssign.setCustomer(c);
+                    newAssign.setTotalDebt(entry.getValue());
+                    newAssign.setApproved(true);
+                    String name = c.getOrganizationName() != null ? c.getOrganizationName() : c.getReceiverName();
+                    newAssign.setCustomName(name);
+                    newAssign.setCustomPhone(c.getReceiverPhone());
+                    newAssign.setCustomShippingAddress(c.getShippingAddress());
+                    agencyCustomerAssignmentRepository.save(newAssign);
+                });
+            }
         }
     }
     @Transactional

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -17,23 +17,23 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
+import { useBuyer } from '../../context/BuyerContext';
 import { orderApi } from '../../api/order';
 import { agencyApi } from '../../api/agency';
-import { customerApi } from '../../api/customer';
 import { creditApi } from '../../api/credit';
-import { transporterApi, addressApi } from '../../api/transporter';
-import { Colors, BorderRadius, Shadow, Spacing, FontSize, FontWeight } from '../../theme';
+import { transporterApi } from '../../api/transporter';
+import { promotionApi } from '../../api/promotion';
+import { BuyerSelectorModal } from '../../components/BuyerSelectorModal';
+import { TransporterPickerModal } from '../../components/TransporterPickerModal';
+import { Colors, BorderRadius, Shadow, FontSize, FontWeight } from '../../theme';
 import type {
   OrderRequest,
   CustomerDTO,
   TransporterDTO,
   TransporterRouteDTO,
-  TransporterRecommendationDTO,
-  TransporterSearchResultDTO,
-  CurrentRegionDTO,
-  PickupConfigDTO,
+  PromotionDTO,
 } from '../../types';
-import { resolveImageUrl } from '../../utils';
+import { resolveImageUrl, formatPrice } from '../../utils';
 
 interface ShippingAddress {
   id: string;
@@ -46,30 +46,68 @@ interface ShippingAddress {
 let addressCounter = 1;
 const makeAddrId = () => `addr_${Date.now()}_${addressCounter++}`;
 
-export function CheckoutScreen({ navigation }: any) {
-  const { items, clearCart, totalAmount, totalItems } = useCart();
-  const { user, agencyId, agencyType, isStaff, canCreateOrder } = useAuth();
+export function CheckoutScreen({ route, navigation }: any) {
+  const {
+    items: contextItems,
+    clearCheckedItems,
+    activeBuyerId,
+    addItem,
+  } = useCart();
+  const { user, agencyId, agencyType, isStaff, canCreateOrder, userRole, storedAgencyId } = useAuth();
+  const effectiveAgencyId = agencyId || storedAgencyId || user?.agencyId;
+  const { selectedCustomer: contextCustomer, setSelectedCustomer: setGlobalBuyer } = useBuyer();
 
-  // Shipping Info States
-  const [shippingAddress, setShippingAddress] = useState(
-    user?.shippingAddress || ''
-  );
-  const [isEditingAddress, setIsEditingAddress] = useState(false);
-  const [tempAddress, setTempAddress] = useState(shippingAddress);
+  // Khóa cố định người mua (Buyer Lock)
+  const selectedCustomer: CustomerDTO | null = route?.params?.selectedBuyer ?? contextCustomer ?? null;
+  const [showDuplicateModal, setShowDuplicateModal] = useState(false);
 
-  // Multi-address management
+  // Danh sách sản phẩm được chọn từ giỏ hàng (Selective Checkout)
+  const items = useMemo(() => {
+    if (route?.params?.selectedItemsOnly && Array.isArray(route.params.selectedItemsOnly)) {
+      return route.params.selectedItemsOnly;
+    }
+    const checked = contextItems.filter((i) => i.selected);
+    return checked.length > 0 ? checked : contextItems;
+  }, [route?.params?.selectedItemsOnly, contextItems]);
+
+  const totalItems = useMemo(() => {
+    return items.reduce((s: number, i: any) => s + i.quantity, 0);
+  }, [items]);
+
+  const totalAmount = useMemo(() => {
+    return items.reduce((s: number, i: any) => {
+      const p = i.product.appliedPrice ?? i.product.price ?? 0;
+      return s + p * i.quantity;
+    }, 0);
+  }, [items]);
+
+  // Thông tin nhận hàng (Shipping)
   const [addresses, setAddresses] = useState<ShippingAddress[]>(() => {
     const id = makeAddrId();
-    return [{
-      id,
-      receiverName: user?.displayName || user?.username || '',
-      receiverPhone: user?.phone || '',
-      address: user?.shippingAddress || '',
-      isDefault: true,
-    }];
+    const receiverName =
+      selectedCustomer?.receiverName ||
+      selectedCustomer?.organizationName ||
+      user?.displayName ||
+      user?.username ||
+      '';
+    const receiverPhone = selectedCustomer?.receiverPhone || user?.phone || '';
+    const address = selectedCustomer?.shippingAddress || user?.shippingAddress || '';
+    return [
+      {
+        id,
+        receiverName,
+        receiverPhone,
+        address,
+        isDefault: true,
+      },
+    ];
   });
+
   const [selectedAddressId, setSelectedAddressId] = useState<string>(
     addresses.length > 0 ? addresses[0].id : ''
+  );
+  const [shippingAddress, setShippingAddress] = useState(
+    selectedCustomer?.shippingAddress || user?.shippingAddress || ''
   );
   const [showAddAddress, setShowAddAddress] = useState(false);
   const [newAddress, setNewAddress] = useState<ShippingAddress>({
@@ -79,234 +117,150 @@ export function CheckoutScreen({ navigation }: any) {
     address: '',
     isDefault: false,
   });
+  const [deliveryNote, setDeliveryNote] = useState('');
 
-  // Customer selection state
-  const [customers, setCustomers] = useState<CustomerDTO[]>([]);
-  const [selectedCustomer, setSelectedCustomer] = useState<CustomerDTO | null>(null);
-  const [showCustomerPicker, setShowCustomerPicker] = useState(false);
-  const [loadingCustomers, setLoadingCustomers] = useState(false);
-  const [searchTaxCode, setSearchTaxCode] = useState('');
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [createLoading, setCreateLoading] = useState(false);
-  const [createForm, setCreateForm] = useState({
-    organizationName: '',
-    taxCode: '',
-    receiverName: '',
-    receiverPhone: '',
-    shippingAddress: '',
-    billingAddress: '',
-  });
-
-  useEffect(() => {
-    if (agencyType === 'WHOLESALE' && agencyId) {
-      setLoadingCustomers(true);
-      customerApi.getCustomers(agencyId)
-        .then(setCustomers)
-        .catch(() => {})
-        .finally(() => setLoadingCustomers(false));
-    }
-  }, [agencyId, agencyType]);
-
-  useEffect(() => {
-    if (agencyId) {
-      agencyApi.getById(agencyId).then(agency => {
-        const name = agency.name || '';
-        const taxCode = agency.taxCode || '';
-        const addr = agency.billingAddress || agency.shippingAddress || '';
-        setInvoiceName(name);
-        setInvoiceTaxCode(taxCode);
-        setInvoiceAddress(addr);
-        setTempInvoiceName(name);
-        setTempInvoiceTaxCode(taxCode);
-        setTempInvoiceAddress(addr);
-      }).catch(() => {});
-    }
-  }, [agencyId, agencyType]);
-
-  const handleSelectCustomer = (customer: CustomerDTO) => {
-    setSelectedCustomer(customer);
-    if (customer.shippingAddress) setShippingAddress(customer.shippingAddress);
-    setInvoiceFor('customer');
-    const newName = customer.organizationName || '';
-    const newTaxCode = customer.taxCode || '';
-    const newAddr = customer.billingAddress || customer.shippingAddress || '';
-    setInvoiceName(newName);
-    setInvoiceTaxCode(newTaxCode);
-    setInvoiceAddress(newAddr);
-    setTempInvoiceName(newName);
-    setTempInvoiceTaxCode(newTaxCode);
-    setTempInvoiceAddress(newAddr);
-
-    // Init shipping addresses from customer
-    const defaultId = makeAddrId();
-    const addrList: ShippingAddress[] = [{
-      id: defaultId,
-      receiverName: customer.receiverName || customer.organizationName || '',
-      receiverPhone: customer.receiverPhone || '',
-      address: customer.shippingAddress || '',
-      isDefault: true,
-    }];
-    setAddresses(addrList);
-    setSelectedAddressId(defaultId);
-    setShippingAddress(customer.shippingAddress || '');
-
-    setShowCustomerPicker(false);
-    setSearchTaxCode('');
-  };
-
-  const handleSearchByTaxCode = async () => {
-    if (!searchTaxCode.trim()) return;
-    if (!agencyId) return;
-    setSearchLoading(true);
-    try {
-      const result = await customerApi.checkByTaxCode(searchTaxCode.trim(), agencyId);
-      if (result) {
-        handleSelectCustomer(result);
-      } else {
-        Alert.alert(
-          'Không tìm thấy khách hàng',
-          `Không tìm thấy khách hàng với MST "${searchTaxCode}".`,
-          [
-            { text: 'Quay lại', style: 'cancel' },
-            {
-              text: 'Tạo mới',
-              onPress: () => {
-                setCreateForm(prev => ({ ...prev, taxCode: searchTaxCode.trim() }));
-                setShowCreateForm(true);
-                setSearchTaxCode('');
-              },
-            },
-          ]
-        );
-      }
-    } catch {
-      Alert.alert('Lỗi', 'Có lỗi xảy ra khi tra cứu mã số thuế.');
-    } finally {
-      setSearchLoading(false);
-    }
-  };
-
-  const handleCreateCustomer = async () => {
-    if (!createForm.organizationName.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên tổ chức.');
-      return;
-    }
-    if (!createForm.taxCode.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập mã số thuế.');
-      return;
-    }
-    if (!agencyId) return;
-    setCreateLoading(true);
-    try {
-      const newCust = await customerApi.create({
-        agencyId,
-        organizationName: createForm.organizationName.trim(),
-        taxCode: createForm.taxCode.trim(),
-        receiverName: createForm.receiverName.trim() || undefined,
-        receiverPhone: createForm.receiverPhone.trim() || undefined,
-        shippingAddress: createForm.shippingAddress.trim() || undefined,
-        billingAddress: createForm.billingAddress.trim() || undefined,
-      });
-      // Refresh customer list
-      setCustomers(prev => [newCust, ...prev]);
-      handleSelectCustomer(newCust);
-      setShowCreateForm(false);
-      setCreateForm({
-        organizationName: '',
-        taxCode: '',
-        receiverName: '',
-        receiverPhone: '',
-        shippingAddress: '',
-        billingAddress: '',
-      });
-    } catch (err: any) {
-      Alert.alert('Lỗi', err.message || 'Không thể tạo khách hàng mới.');
-    } finally {
-      setCreateLoading(false);
-    }
-  };
-
-  // Invoice State
-  const [invoiceFor, setInvoiceFor] = useState<'creator' | 'customer'>('creator');
-  const [invoiceName, setInvoiceName] = useState(user?.organizationName || '');
-  const [invoiceTaxCode, setInvoiceTaxCode] = useState(user?.taxCode || '');
-  const [invoiceAddress, setInvoiceAddress] = useState(user?.billingAddress || user?.shippingAddress || '');
-  const [isEditingInvoice, setIsEditingInvoice] = useState(false);
-  const [tempInvoiceName, setTempInvoiceName] = useState(invoiceName);
-  const [tempInvoiceTaxCode, setTempInvoiceTaxCode] = useState(invoiceTaxCode);
-  const [tempInvoiceAddress, setTempInvoiceAddress] = useState(invoiceAddress);
-
-  // Payment State
-  const [paymentMethod, setPaymentMethod] = useState<'Tiền mặt' | 'Chuyển khoản' | 'Thẻ tín dụng'>('Tiền mặt');
-
-  // Coupon States
-  const [couponCode, setCouponCode] = useState('');
-const [appliedPromo, setAppliedPromo] = useState<string | null>('FREESHIP_AGENCY');
-
-  // Transporter / Chành xe state
-  const [transporterRecommendations, setTransporterRecommendations] = useState<TransporterRecommendationDTO[]>([]);
-  const [loadingTransporters, setLoadingTransporters] = useState(false);
+  // Vận chuyển & Chành xe (Transporter)
+  const [deliveryType, setDeliveryType] = useState<'TRANSPORTER' | 'STANDARD'>('TRANSPORTER');
   const [selectedTransporter, setSelectedTransporter] = useState<TransporterDTO | null>(null);
   const [selectedTransporterRoute, setSelectedTransporterRoute] = useState<TransporterRouteDTO | null>(null);
   const [showTransporterPicker, setShowTransporterPicker] = useState(false);
-  const [pickupConfig, setPickupConfig] = useState<PickupConfigDTO | null>(null);
-  const [transporterProvinces, setTransporterProvinces] = useState<CurrentRegionDTO[]>([]);
-  const [transporterWards, setTransporterWards] = useState<CurrentRegionDTO[]>([]);
-  const [transporterDestWards, setTransporterDestWards] = useState<CurrentRegionDTO[]>([]);
-  const [transporterOriginProvince, setTransporterOriginProvince] = useState<CurrentRegionDTO | null>(null);
-  const [transporterOriginWard, setTransporterOriginWard] = useState<CurrentRegionDTO | null>(null);
-  const [transporterDestProvince, setTransporterDestProvince] = useState<CurrentRegionDTO | null>(null);
-  const [transporterDestWard, setTransporterDestWard] = useState<CurrentRegionDTO | null>(null);
-  const [searchResults, setSearchResults] = useState<TransporterSearchResultDTO[]>([]);
-  const [transporterSearchLoading, setTransporterSearchLoading] = useState(false);
-const [searchSearched, setSearchSearched] = useState(false);
 
-  // Quick-create state
-  const [showTransporterQuickCreate, setShowTransporterQuickCreate] = useState(false);
-  const [transporterQuickCreateLoading, setTransporterQuickCreateLoading] = useState(false);
-  const [transporterQuickCreateForm, setTransporterQuickCreateForm] = useState({
-    name: '',
-    routeName: '',
-    contactName: '',
-    contactPhone: '',
-    driverName: '',
-    driverPhone: '',
-    plateNumber: '',
-    vehicleType: '',
-  });
-  const [qcOriginProvince, setQcOriginProvince] = useState<CurrentRegionDTO | null>(null);
-  const [qcOriginWard, setQcOriginWard] = useState<CurrentRegionDTO | null>(null);
-  const [qcDestProvince, setQcDestProvince] = useState<CurrentRegionDTO | null>(null);
-  const [qcDestWard, setQcDestWard] = useState<CurrentRegionDTO | null>(null);
-  const [qcOriginWards, setQcOriginWards] = useState<CurrentRegionDTO[]>([]);
-  const [qcDestWards, setQcDestWards] = useState<CurrentRegionDTO[]>([]);
+  // Tự động gợi ý chành xe quen thuộc nếu có
+  useEffect(() => {
+    if (selectedCustomer?.id) {
+      transporterApi
+        .getRecommendations(selectedCustomer.id)
+        .then((recs) => {
+          if (recs && recs.length > 0 && !selectedTransporter) {
+            setSelectedTransporter(recs[0].transporter);
+            if (recs[0].matchedRoute) {
+              setSelectedTransporterRoute(recs[0].matchedRoute);
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  }, [selectedCustomer?.id]);
 
-  // Shipping and Discount math
+  // Thông tin xuất hóa đơn (Invoice) — Mặc định theo khách hàng mua hàng
+  const invoiceFor = 'customer';
+  const invoiceName = selectedCustomer?.organizationName || selectedCustomer?.receiverName || '';
+  const invoiceTaxCode = selectedCustomer?.taxCode || '';
+  const invoiceAddress =
+    selectedCustomer?.billingAddress ||
+    selectedCustomer?.shippingAddress ||
+    '';
+  const [invoiceEmail, setInvoiceEmail] = useState<string>('');
+
+  useEffect(() => {
+    if (selectedCustomer?.email) {
+      setInvoiceEmail(selectedCustomer.email);
+    } else {
+      setInvoiceEmail('');
+    }
+  }, [selectedCustomer?.id, selectedCustomer?.email]);
+
+  // Phương thức thanh toán
+  const [paymentMethod, setPaymentMethod] = useState<'Tiền mặt' | 'Chuyển khoản' | 'Thẻ tín dụng'>(
+    'Tiền mặt'
+  );
+
+  // Khuyến mãi & Giảm giá (đặt ở cuối màn hình)
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<string | null>('FREESHIP_AGENCY');
+  const [promoDiscountAmount, setPromoDiscountAmount] = useState<number>(0);
+  const [availablePromos, setAvailablePromos] = useState<PromotionDTO[]>([]);
+  const [validatingPromo, setValidatingPromo] = useState(false);
+
+  useEffect(() => {
+    promotionApi
+      .getForAgencyAndPlatform(agencyId ?? undefined)
+      .then((data) => {
+        const now = new Date();
+        const activeList = (data || []).filter((p) => {
+          const s = new Date(p.startDate);
+          const e = new Date(p.endDate);
+          return s <= now && e >= now;
+        });
+        setAvailablePromos(activeList);
+      })
+      .catch(() => setAvailablePromos([]));
+  }, [agencyId]);
+
   const baseShippingFee = 45000;
-  const shippingFee = appliedPromo === 'FREESHIP_AGENCY' ? 0 : baseShippingFee;
-  const promoDiscount = appliedPromo === 'FREESHIP_AGENCY' ? baseShippingFee : 0;
-  const grandTotal = totalAmount + shippingFee;
+  const isFreeShip = appliedPromo === 'FREESHIP_AGENCY' || appliedPromo?.toUpperCase().includes('FREESHIP');
+  const shippingFee = isFreeShip ? 0 : baseShippingFee;
+  const promoDiscount = isFreeShip ? baseShippingFee : promoDiscountAmount;
+  const grandTotal = Math.max(0, totalAmount + shippingFee - (isFreeShip ? 0 : promoDiscountAmount));
 
-  const [loading, setLoading] = useState(false);
+  const handleApplyPromo = async (codeToApply?: string) => {
+    const rawCode = (codeToApply || couponCode).trim().toUpperCase();
+    if (!rawCode) {
+      Alert.alert('Thông báo', 'Vui lòng nhập mã ưu đãi.');
+      return;
+    }
+
+    if (rawCode === 'FREESHIP_AGENCY') {
+      setAppliedPromo('FREESHIP_AGENCY');
+      setPromoDiscountAmount(baseShippingFee);
+      setCouponCode('');
+      Alert.alert('Thành công', 'Áp dụng mã miễn phí vận chuyển!');
+      return;
+    }
+
+    setValidatingPromo(true);
+    try {
+      const p = await promotionApi.validate(rawCode);
+      if (p) {
+        setAppliedPromo(p.code || null);
+        let discount = 0;
+        if (p.discountType === 'PERCENTAGE') {
+          discount = Math.round((totalAmount * (p.discountValue ?? 0)) / 100);
+          if (p.maxDiscount && discount > p.maxDiscount) {
+            discount = p.maxDiscount;
+          }
+        } else {
+          discount = p.discountValue ?? 0;
+        }
+        setPromoDiscountAmount(discount);
+        setCouponCode('');
+        Alert.alert('Thành công', `Áp dụng thành công mã "${p.code}"!`);
+      } else {
+        Alert.alert('Không hợp lệ', 'Mã giảm giá không chính xác hoặc đã hết hạn.');
+      }
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể kiểm tra mã giảm giá.');
+    } finally {
+      setValidatingPromo(false);
+    }
+  };
+
+  // Ngày giao hàng
   const [desiredDeliveryDate, setDesiredDeliveryDate] = useState(new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [pickerMonthOffset, setPickerMonthOffset] = useState(0);
+
+  // Điều chỉnh giá & Hạn mức nợ (WHOLESALE only)
   const [adjustPrices, setAdjustPrices] = useState<Record<number, string>>({});
   const [showPriceAdjust, setShowPriceAdjust] = useState(false);
   const [debtTermDays, setDebtTermDays] = useState('30');
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (agencyId) {
-      creditApi.getDetail(agencyId)
-        .then(detail => setDebtTermDays(String(detail.debtTermDays ?? 30)))
+      creditApi
+        .getDetail(agencyId)
+        .then((detail) => setDebtTermDays(String(detail.debtTermDays ?? 30)))
         .catch(() => setDebtTermDays('30'));
     }
   }, [agencyId]);
 
+  // Calendar helpers
   const DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-  const MONTH_NAMES = ['Tháng 1', 'Tháng 2', 'Tháng 3', 'Tháng 4', 'Tháng 5', 'Tháng 6',
-    'Tháng 7', 'Tháng 8', 'Tháng 9', 'Tháng 10', 'Tháng 11', 'Tháng 12'];
+  const MONTH_NAMES = [
+    'Tháng 1', 'Tháng 2', 'Tháng 3', 'Tháng 4', 'Tháng 5', 'Tháng 6',
+    'Tháng 7', 'Tháng 8', 'Tháng 9', 'Tháng 10', 'Tháng 11', 'Tháng 12',
+  ];
 
   const getMonthDays = (year: number, month: number) => {
     const days: (number | null)[] = [];
@@ -340,249 +294,45 @@ const [searchSearched, setSearchSearched] = useState(false);
     setShowDatePicker(false);
   };
 
-  const handleApplyCoupon = () => {
-    if (!couponCode.trim()) return;
-    const code = couponCode.trim().toUpperCase();
-    if (code === 'FREESHIP_AGENCY') {
-      setAppliedPromo(code);
-      Alert.alert('Áp dụng thành công', 'Bạn đã được miễn phí vận chuyển 45.000đ!');
-    } else {
-      Alert.alert('Không hợp lệ', 'Mã giảm giá không hợp lệ hoặc đã hết hạn.');
-    }
-    setCouponCode('');
-  };
-
-  const handleRemoveCoupon = () => {
-    setAppliedPromo(null);
-  };
-
-  const handleSaveAddress = () => {
-    if (!tempAddress.trim()) {
-      Alert.alert('Lỗi', 'Địa chỉ giao hàng không được để trống.');
+  // Duplicate Order Action
+  const handleDuplicateToBuyer = (targetBuyer: CustomerDTO | null) => {
+    if (!items || items.length === 0) {
+      Alert.alert('Giỏ hàng trống', 'Không có sản phẩm nào để nhân bản.');
       return;
     }
-    // Update the selected address
-    setAddresses(prev => prev.map(a =>
-      a.id === selectedAddressId ? { ...a, address: tempAddress } : a
-    ));
-    setShippingAddress(tempAddress);
-    setIsEditingAddress(false);
-  };
+    items.forEach((item: any) => {
+      addItem(item.product, item.quantity, targetBuyer);
+    });
 
-  const handleSaveInvoice = () => {
-    if (!tempInvoiceName.trim()) {
-      Alert.alert('Lỗi', 'Tên công ty xuất hóa đơn không được để trống.');
-      return;
-    }
-    if (!tempInvoiceTaxCode.trim()) {
-      Alert.alert('Lỗi', 'Mã số thuế không được để trống.');
-      return;
-    }
-    setInvoiceName(tempInvoiceName);
-    setInvoiceTaxCode(tempInvoiceTaxCode);
-    setInvoiceAddress(tempInvoiceAddress);
-    setIsEditingInvoice(false);
-  };
-
-  const handleInvoiceForCreator = async () => {
-    setInvoiceFor('creator');
-    try {
-      const agency = await agencyApi.getById(agencyId!);
-      const newName = agency.name || '';
-      const newTaxCode = agency.taxCode || '';
-      const newAddr = agency.billingAddress || agency.shippingAddress || '';
-      setInvoiceName(newName);
-      setInvoiceTaxCode(newTaxCode);
-      setInvoiceAddress(newAddr);
-      setTempInvoiceName(newName);
-      setTempInvoiceTaxCode(newTaxCode);
-      setTempInvoiceAddress(newAddr);
-    } catch {
-      const newName = user?.organizationName || '';
-      const newTaxCode = user?.taxCode || '';
-      const newAddr = user?.billingAddress || user?.shippingAddress || '';
-      setInvoiceName(newName);
-      setInvoiceTaxCode(newTaxCode);
-      setInvoiceAddress(newAddr);
-      setTempInvoiceName(newName);
-      setTempInvoiceTaxCode(newTaxCode);
-      setTempInvoiceAddress(newAddr);
-    }
-  };
-
-  const handleInvoiceForCustomer = () => {
-    setShowCustomerPicker(true);
-    setSearchTaxCode('');
-  };
-
-  const handleConfirmOrder = async () => {
-    if (items.length === 0) {
-      Alert.alert('Giỏ hàng trống', 'Vui lòng thêm sản phẩm vào giỏ hàng trước khi đặt hàng.');
-      return;
-    }
-
-    if (!shippingAddress.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập địa chỉ nhận hàng.');
-      return;
-    }
-
-    setLoading(true);
+    const buyerName = targetBuyer
+      ? targetBuyer.organizationName || targetBuyer.receiverName || `KH-${targetBuyer.id}`
+      : 'Khách lẻ / Đơn tự mua';
 
     Alert.alert(
-      'Xác nhận đặt hàng',
-      `Tổng thanh toán: ${grandTotal.toLocaleString('vi-VN')}đ. Bạn có muốn gửi đơn hàng này không?`,
+      'Nhân bản thành công',
+      `Đã sao chép ${items.length} mặt hàng sang giỏ hàng của "${buyerName}".`,
       [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Đặt hàng', onPress: submitOrder }
+        {
+          text: 'Tiếp tục đơn này',
+          style: 'cancel',
+        },
+        {
+          text: 'Đến giỏ hàng khách mới',
+          onPress: () => {
+            setGlobalBuyer(targetBuyer);
+            navigation.navigate('MainTabs', { screen: 'Cart' });
+          },
+        },
       ]
     );
   };
 
-  const submitOrder = async () => {
-    if (isStaff && !canCreateOrder) {
-      Alert.alert('Không có quyền', 'Tài khoản của bạn không có quyền tạo đơn hàng.');
-      return;
-    }
-    setLoading(true);
-    try {
-      const parsedDebtTerm = parseInt(debtTermDays, 10);
-      const effectiveDebtTerm = Number.isNaN(parsedDebtTerm) || parsedDebtTerm < 0 ? undefined : parsedDebtTerm;
-      const requestData: OrderRequest = {
-        items: items.map(item => ({
-          productId: item.product.id,
-          quantity: item.quantity,
-          ...(adjustPrices[item.product.id] ? { adjustedPrice: parseFloat(adjustPrices[item.product.id]) } : {}),
-        })),
-        shippingAddress,
-        customerId: selectedCustomer?.id,
-        promotionCode: appliedPromo || undefined,
-        paymentMethod,
-        orderType: 'DROPSHIP',
-        deliveryFee: shippingFee,
-        orderSource: 'App',
-        invoiceName: invoiceName || undefined,
-        invoiceTaxCode: invoiceTaxCode || undefined,
-        invoiceAddress: invoiceAddress || undefined,
-        desiredDeliveryDate: desiredDeliveryDate.toISOString(),
-        ...(agencyType === 'WHOLESALE' && effectiveDebtTerm !== undefined ? { debtTermDays: effectiveDebtTerm } : {}),
-};
-
-  const openTransporterQuickCreate = () => {
-    setTransporterQuickCreateForm({
-      name: '',
-      routeName: '',
-      contactName: '',
-      contactPhone: '',
-      driverName: '',
-      driverPhone: '',
-      plateNumber: '',
-      vehicleType: '',
-    });
-    setQcOriginProvince(transporterOriginProvince);
-    setQcOriginWard(transporterOriginWard);
-    setQcDestProvince(transporterDestProvince);
-    setQcDestWard(transporterDestWard);
-    if (transporterOriginProvince?.code) {
-      addressApi.getCurrentWards(transporterOriginProvince.code).then(setQcOriginWards).catch(() => setQcOriginWards([]));
-    } else {
-      setQcOriginWards([]);
-    }
-    if (transporterDestProvince?.code) {
-      addressApi.getCurrentWards(transporterDestProvince.code).then(setQcDestWards).catch(() => setQcDestWards([]));
-    } else {
-      setQcDestWards([]);
-    }
-    setShowTransporterQuickCreate(true);
-  };
-
-  const handleQuickCreateTransporter = async () => {
-    if (!transporterQuickCreateForm.name.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên chành xe.');
-      return;
-    }
-    if (!qcOriginProvince?.code || !qcDestProvince?.code) {
-      Alert.alert('Lỗi', 'Vui lòng chọn tỉnh đi và tỉnh đến.');
-      return;
-    }
-    setTransporterQuickCreateLoading(true);
-    try {
-      const res = await transporterApi.quickCreate({
-        name: transporterQuickCreateForm.name.trim(),
-        routeName: transporterQuickCreateForm.routeName.trim() || undefined,
-        originProvinceCode: qcOriginProvince.code,
-        originProvinceName: qcOriginProvince.name,
-        originWardCode: qcOriginWard?.code,
-        originWardName: qcOriginWard?.name,
-        destProvinceCode: qcDestProvince.code,
-        destProvinceName: qcDestProvince.name,
-        destWardCode: qcDestWard?.code,
-        destWardName: qcDestWard?.name,
-        contactName: transporterQuickCreateForm.contactName.trim() || undefined,
-        contactPhone: transporterQuickCreateForm.contactPhone.trim() || undefined,
-        driverName: transporterQuickCreateForm.driverName.trim() || undefined,
-        driverPhone: transporterQuickCreateForm.driverPhone.trim() || undefined,
-        plateNumber: transporterQuickCreateForm.plateNumber.trim() || undefined,
-        vehicleType: transporterQuickCreateForm.vehicleType.trim() || undefined,
-      });
-      setShowTransporterQuickCreate(false);
-      handleSelectSearchResult(res.transporter, res.route);
-    } catch (err: any) {
-      Alert.alert('Lỗi', err.message || 'Tạo chành xe mới thất bại.');
-    } finally {
-      setTransporterQuickCreateLoading(false);
-    }
-  };
-
-  const handleSelectSearchResult = (transporter: TransporterDTO, route: TransporterRouteDTO) => {
-    setSelectedTransporter(transporter);
-    setSelectedTransporterRoute(route);
-    setShowTransporterPicker(false);
-  };
-
-      let result: { message: string; orderId?: number };
-      if (user?.role === 'ROLE_AGENCY') {
-        result = await orderApi.createByAgency(requestData);
-      } else {
-        result = await orderApi.create(requestData);
-      }
-
-      setLoading(false);
-      Alert.alert(
-        'Đặt hàng thành công',
-        'Cảm ơn bạn! Đơn hàng của bạn đã được ghi nhận vào hệ thống.',
-        [
-          {
-            text: 'Xem đơn hàng',
-            onPress: () => {
-              clearCart();
-              navigation.replace('OrderDetail', { orderId: result.orderId });
-            }
-          },
-          {
-            text: 'Về trang chủ',
-            onPress: () => {
-              clearCart();
-              navigation.reset({
-                index: 0,
-                routes: [{ name: 'MainTabs' }],
-              });
-            }
-          }
-        ]
-      );
-    } catch (err: any) {
-      setLoading(false);
-      Alert.alert('Lỗi đặt hàng', err.message || 'Có lỗi xảy ra trong quá trình đặt hàng. Vui lòng thử lại.');
-    }
-  };
-
-  // Address management helpers
+  // Address Handlers
   const handleSelectAddress = (id: string) => {
-    const addr = addresses.find(a => a.id === id);
+    const addr = addresses.find((a) => a.id === id);
     if (addr) {
       setSelectedAddressId(id);
       setShippingAddress(addr.address);
-      setTempAddress(addr.address);
     }
   };
 
@@ -601,10 +351,9 @@ const [searchSearched, setSearchSearched] = useState(false);
     }
     const id = makeAddrId();
     const addr: ShippingAddress = { ...newAddress, id };
-    setAddresses(prev => [...prev, addr]);
+    setAddresses((prev) => [...prev, addr]);
     setSelectedAddressId(id);
     setShippingAddress(addr.address);
-    setTempAddress(addr.address);
     setNewAddress({ id: '', receiverName: '', receiverPhone: '', address: '', isDefault: false });
     setShowAddAddress(false);
   };
@@ -614,19 +363,154 @@ const [searchSearched, setSearchSearched] = useState(false);
       Alert.alert('Không thể xóa', 'Phải có ít nhất một địa chỉ nhận hàng.');
       return;
     }
-    setAddresses(prev => {
-      const filtered = prev.filter(a => a.id !== id);
+    setAddresses((prev) => {
+      const filtered = prev.filter((a) => a.id !== id);
       if (selectedAddressId === id && filtered.length > 0) {
-        const next = filtered[0];
-        setSelectedAddressId(next.id);
-        setShippingAddress(next.address);
-        setTempAddress(next.address);
+        setSelectedAddressId(filtered[0].id);
+        setShippingAddress(filtered[0].address);
       }
       return filtered;
     });
   };
 
-  const selectedAddress = addresses.find(a => a.id === selectedAddressId);
+  const selectedAddress = addresses.find((a) => a.id === selectedAddressId);
+
+  // Submit Order Handlers
+  const handleConfirmOrder = () => {
+    if (items.length === 0) {
+      Alert.alert('Giỏ hàng trống', 'Vui lòng thêm sản phẩm vào giỏ hàng trước khi đặt hàng.');
+      return;
+    }
+    const effectiveShippingAddr = selectedAddress?.address || shippingAddress;
+    if (!effectiveShippingAddr.trim()) {
+      Alert.alert('Thiếu thông tin', 'Vui lòng nhập hoặc chọn địa chỉ nhận hàng.');
+      return;
+    }
+
+    Alert.alert(
+      'Xác nhận đặt hàng',
+      `Tổng thanh toán: ${grandTotal.toLocaleString('vi-VN')}đ. Bạn có muốn gửi đơn hàng này không?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Đặt hàng', onPress: submitOrder },
+      ]
+    );
+  };
+
+  const submitOrder = async () => {
+    if (isStaff && !canCreateOrder) {
+      Alert.alert('Không có quyền', 'Tài khoản của bạn không có quyền tạo đơn hàng.');
+      return;
+    }
+
+    const trimmedEmail = invoiceEmail.trim();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      Alert.alert('Email không hợp lệ', 'Vui lòng nhập đúng định dạng email nhận hóa đơn điện tử (VD: ketoan@congty.com).');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const parsedDebtTerm = parseInt(debtTermDays, 10);
+      const effectiveDebtTerm =
+        Number.isNaN(parsedDebtTerm) || parsedDebtTerm < 0 ? undefined : parsedDebtTerm;
+
+      const effectiveShippingAddr = selectedAddress?.address || shippingAddress;
+      const effectiveReceiverName =
+        selectedAddress?.receiverName ||
+        selectedCustomer?.receiverName ||
+        user?.displayName ||
+        '';
+      const effectiveReceiverPhone =
+        selectedAddress?.receiverPhone ||
+        selectedCustomer?.receiverPhone ||
+        user?.phone ||
+        '';
+
+      const requestData: OrderRequest = {
+        items: items.map((item: any) => ({
+          productId: item.product.id,
+          quantity: item.quantity,
+          ...(adjustPrices[item.product.id]
+            ? { adjustedPrice: parseFloat(adjustPrices[item.product.id]) }
+            : {}),
+        })),
+        shippingAddress: effectiveShippingAddr,
+        customerId: selectedCustomer?.id,
+        promotionCode: appliedPromo || undefined,
+        paymentMethod,
+        orderType: 'DROPSHIP',
+        deliveryFee: shippingFee,
+        orderSource: 'App',
+        invoiceName: invoiceName || undefined,
+        invoiceTaxCode: invoiceTaxCode || undefined,
+        invoiceAddress: invoiceAddress || undefined,
+        invoiceEmail: trimmedEmail || undefined,
+        buyerEmail: trimmedEmail || selectedCustomer?.email || undefined,
+        desiredDeliveryDate: desiredDeliveryDate.toISOString(),
+        deliveryType,
+        deliveryContactName: effectiveReceiverName,
+        deliveryPhone: effectiveReceiverPhone,
+        deliveryNote: deliveryNote.trim() || undefined,
+        transporterId: deliveryType === 'TRANSPORTER' ? selectedTransporter?.id : undefined,
+        transporterRouteId: deliveryType === 'TRANSPORTER' ? selectedTransporterRoute?.id : undefined,
+        agencyId: effectiveAgencyId ? Number(effectiveAgencyId) : undefined,
+        ...(agencyType === 'WHOLESALE' && effectiveDebtTerm !== undefined
+          ? { debtTermDays: effectiveDebtTerm }
+          : {}),
+      };
+
+      let result: { message: string; orderId?: number };
+      const isAgency =
+        !!effectiveAgencyId ||
+        !!agencyType ||
+        user?.role === 'ROLE_AGENCY' ||
+        user?.role === 'AGENCY' ||
+        userRole === 'ROLE_AGENCY' ||
+        userRole === 'AGENCY';
+      if (isAgency) {
+        result = await orderApi.createByAgency(requestData);
+      } else {
+        result = await orderApi.create(requestData);
+      }
+
+      setLoading(false);
+      Alert.alert(
+        'Đặt hàng thành công',
+        'Cảm ơn bạn! Đơn hàng của bạn đã được ghi nhận vào hệ thống.',
+        [
+          {
+            text: 'Xem đơn hàng',
+            onPress: async () => {
+              await clearCheckedItems(selectedCustomer?.id ?? activeBuyerId);
+              const targetOrderId = result?.orderId || (result as any)?.id;
+              if (targetOrderId) {
+                navigation.replace('OrderDetail', { orderId: targetOrderId, id: targetOrderId });
+              } else {
+                navigation.replace('OrderTracking');
+              }
+            },
+          },
+          {
+            text: 'Về trang chủ',
+            onPress: async () => {
+              await clearCheckedItems(selectedCustomer?.id ?? activeBuyerId);
+              navigation.reset({
+                index: 0,
+                routes: [{ name: 'MainTabs' }],
+              });
+            },
+          },
+        ]
+      );
+    } catch (err: any) {
+      setLoading(false);
+      Alert.alert(
+        'Lỗi đặt hàng',
+        err.message || 'Có lỗi xảy ra trong quá trình đặt hàng. Vui lòng thử lại.'
+      );
+    }
+  };
 
   return (
     <View style={styles.screen}>
@@ -642,332 +526,108 @@ const [searchSearched, setSearchSearched] = useState(false);
           </Text>
         </View>
 
-        {/* ═══ 1. Thông tin xuất hóa đơn (Invoice) ═══ */}
-        <View style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionTitleWrapper}>
-              <Ionicons name="document-text-outline" size={20} color={Colors.primary} />
-              <Text style={styles.sectionTitle}>Thông tin xuất hóa đơn</Text>
-            </View>
-            {!isEditingInvoice ? (
-              <TouchableOpacity onPress={() => {
-                setTempInvoiceName(invoiceName);
-                setTempInvoiceTaxCode(invoiceTaxCode);
-                setTempInvoiceAddress(invoiceAddress);
-                setIsEditingInvoice(true);
-              }}>
-                <Text style={styles.actionBtnText}>Thay đổi</Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.editActionRow}>
-                <TouchableOpacity onPress={handleSaveInvoice}>
-                  <Text style={[styles.actionBtnText, { color: Colors.success }]}>Lưu</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setIsEditingInvoice(false)}>
-                  <Text style={[styles.actionBtnText, { color: Colors.error }]}>Hủy</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-
-          {/* Invoice toggle: creator or customer */}
-          <View style={styles.invoiceToggleRow}>
-            <TouchableOpacity
-              style={[styles.invoiceToggleOption, invoiceFor === 'creator' && styles.invoiceToggleActive]}
-              onPress={handleInvoiceForCreator}
-            >
-              <Ionicons
-                name={invoiceFor === 'creator' ? 'checkmark-circle' : 'ellipse-outline'}
-                size={18}
-                color={invoiceFor === 'creator' ? Colors.primary : Colors.textTertiary}
-              />
-              <Text style={[styles.invoiceToggleText, invoiceFor === 'creator' && styles.invoiceToggleTextActive]}>
-                Xuất cho tôi
-              </Text>
-            </TouchableOpacity>
-            {agencyType !== 'RETAIL' && (
-              <TouchableOpacity
-                style={[styles.invoiceToggleOption, invoiceFor === 'customer' && styles.invoiceToggleActive]}
-                onPress={handleInvoiceForCustomer}
-              >
-                <Ionicons
-                  name={invoiceFor === 'customer' ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={18}
-                  color={invoiceFor === 'customer' ? Colors.primary : Colors.textTertiary}
-                />
-                <Text style={[styles.invoiceToggleText, invoiceFor === 'customer' && styles.invoiceToggleTextActive]}>
-                  Xuất cho khách hàng
+        {/* ═══ 1. Khối Khách Hàng & Thông Tin Xuất Hóa Đơn ═══ */}
+        <View style={styles.buyerCard}>
+          <View style={styles.buyerCardHeader}>
+            <View style={styles.buyerTitleRow}>
+              <Ionicons name="receipt-outline" size={22} color={Colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.buyerSectionTitle}>Khách hàng & Xuất hóa đơn</Text>
+                <Text style={styles.buyerName} numberOfLines={2}>
+                  {invoiceName ||
+                    (selectedCustomer
+                      ? selectedCustomer.organizationName ||
+                        selectedCustomer.receiverName ||
+                        `KH-${selectedCustomer.id}`
+                      : 'Khách lẻ / Đơn tự mua')}
                 </Text>
-              </TouchableOpacity>
-            )}
+              </View>
+              <View style={styles.buyerLockBadge}>
+                <Ionicons name="lock-closed" size={12} color="#059669" />
+                <Text style={styles.buyerLockText}>Mặc định</Text>
+              </View>
+            </View>
           </View>
 
-          {/* Selected customer info when invoiceFor === 'customer' */}
-          {invoiceFor === 'customer' && selectedCustomer && !isEditingInvoice && (
-            <View style={styles.selectedCustInfo}>
-              <Ionicons name="person-outline" size={16} color={Colors.primary} />
-              <Text style={styles.selectedCustText}>
-                {selectedCustomer.organizationName || `KH-${selectedCustomer.id}`}
-              </Text>
-            </View>
-          )}
-
-          {isEditingInvoice ? (
-            <View style={styles.editAddressContainer}>
-              <TextInput
-                style={styles.addressInput}
-                placeholder="Tên công ty"
-                placeholderTextColor={Colors.textTertiary}
-                value={tempInvoiceName}
-                onChangeText={setTempInvoiceName}
-              />
-              <View style={{ height: 10 }} />
-              <TextInput
-                style={styles.addressInput}
-                placeholder="Mã số thuế"
-                placeholderTextColor={Colors.textTertiary}
-                value={tempInvoiceTaxCode}
-                onChangeText={setTempInvoiceTaxCode}
-              />
-              <View style={{ height: 10 }} />
-              <TextInput
-                style={styles.addressInput}
-                multiline
-                numberOfLines={2}
-                placeholder="Địa chỉ xuất hóa đơn"
-                placeholderTextColor={Colors.textTertiary}
-                value={tempInvoiceAddress}
-                onChangeText={setTempInvoiceAddress}
-              />
-            </View>
-          ) : (
-            <View style={styles.addressCardList}>
-              <View style={styles.addressCardActive}>
-                <View style={styles.checkIconWrapper}>
-                  <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />
+          <View style={styles.buyerDetailsBox}>
+            {selectedCustomer ? (
+              <>
+                <View style={styles.buyerInfoRow}>
+                  <Ionicons name="barcode-outline" size={14} color="#6B7280" />
+                  <Text style={styles.buyerDetailLabel}>Mã khách:</Text>
+                  <Text style={styles.buyerDetailValue}>
+                    {selectedCustomer.code || `KH-${selectedCustomer.id}`}
+                  </Text>
                 </View>
-                <Text style={styles.addressTag}>
-                  {invoiceFor === 'creator'
-                    ? (user?.organizationName || user?.displayName || 'NGƯỜI TẠO ĐƠN').toUpperCase()
-                    : (selectedCustomer?.organizationName || 'KHÁCH HÀNG').toUpperCase()}
-                </Text>
-                {invoiceName ? <Text style={styles.addressName}>{invoiceName}</Text> : null}
-                {invoiceTaxCode ? <Text style={styles.addressPhone}>MST: {invoiceTaxCode}</Text> : null}
-                {invoiceAddress ? <Text style={styles.addressDetail}>{invoiceAddress}</Text> : null}
-                {!invoiceName && !invoiceTaxCode && !invoiceAddress && (
-                  <Text style={styles.addressDetail}>Chưa có thông tin xuất hóa đơn</Text>
-                )}
+                <View style={styles.buyerInfoRow}>
+                  <Ionicons name="card-outline" size={14} color="#6B7280" />
+                  <Text style={styles.buyerDetailLabel}>Mã số thuế:</Text>
+                  <Text style={[styles.buyerDetailValue, !invoiceTaxCode && { color: '#9CA3AF' }]}>
+                    {invoiceTaxCode || 'Chưa đăng ký MST'}
+                  </Text>
+                </View>
+                {selectedCustomer.receiverPhone ? (
+                  <View style={styles.buyerInfoRow}>
+                    <Ionicons name="call-outline" size={14} color="#6B7280" />
+                    <Text style={styles.buyerDetailLabel}>SĐT liên hệ:</Text>
+                    <Text style={styles.buyerDetailValue}>{selectedCustomer.receiverPhone}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.buyerInfoRow}>
+                  <Ionicons name="location-outline" size={14} color="#6B7280" />
+                  <Text style={styles.buyerDetailLabel}>Địa chỉ xuất HĐ:</Text>
+                  <Text style={[styles.buyerDetailValue, !invoiceAddress && { color: '#9CA3AF' }]} numberOfLines={2}>
+                    {invoiceAddress || 'Theo địa chỉ nhận hàng'}
+                  </Text>
+                </View>
+              </>
+            ) : null}
+
+            {/* Ô nhập Email nhận Hóa đơn điện tử (E-Invoice) */}
+            <View style={styles.invoiceEmailSection}>
+              <View style={styles.invoiceEmailLabelRow}>
+                <Ionicons name="mail-outline" size={14} color={Colors.primary} />
+                <Text style={styles.invoiceEmailLabel}>Email nhận HĐ điện tử (E-Invoice):</Text>
               </View>
+              <View style={styles.invoiceEmailInputWrapper}>
+                <TextInput
+                  style={styles.invoiceEmailInput}
+                  value={invoiceEmail}
+                  onChangeText={setInvoiceEmail}
+                  placeholder="Nhập email nhận HĐĐT (VD: ketoan@congty.com)"
+                  placeholderTextColor="#9CA3AF"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                {invoiceEmail.length > 0 ? (
+                  <TouchableOpacity
+                    style={styles.invoiceEmailClearBtn}
+                    onPress={() => setInvoiceEmail('')}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="close-circle" size={16} color="#9CA3AF" />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+              <Text style={styles.invoiceEmailHint}>
+                Hóa đơn GTGT điện tử (XML/PDF) sẽ được gửi tự động đến email này.
+              </Text>
             </View>
+          </View>
+
+          {/* Nút nhân bản đơn hàng cho khách khác */}
+          {agencyType !== 'RETAIL' && (
+            <TouchableOpacity
+              style={styles.duplicateOrderBtn}
+              onPress={() => setShowDuplicateModal(true)}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="copy-outline" size={16} color={Colors.primary} />
+              <Text style={styles.duplicateOrderBtnText}>Nhân bản đơn hàng cho khách khác</Text>
+            </TouchableOpacity>
           )}
         </View>
-
-        {/* Customer Picker Modal */}
-        <Modal visible={showCustomerPicker} transparent animationType="slide">
-          <KeyboardAvoidingView
-            style={styles.modalOverlay}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          >
-            <View style={styles.modalContainer}>
-              {showCreateForm ? (
-                <>
-                  <View style={styles.modalHeader}>
-                    <Text style={styles.modalTitle}>Tạo khách hàng mới</Text>
-                    <TouchableOpacity onPress={() => {
-                      setShowCreateForm(false);
-                      setCreateForm({
-                        organizationName: '',
-                        taxCode: '',
-                        receiverName: '',
-                        receiverPhone: '',
-                        shippingAddress: '',
-                        billingAddress: '',
-                      });
-                    }}>
-                      <Ionicons name="close" size={24} color={Colors.textPrimary} />
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={styles.createFormContainer}>
-                    <TextInput
-                      style={[styles.addressInput, styles.createFormInput]}
-                      placeholder="Mã số thuế *"
-                      placeholderTextColor={Colors.textTertiary}
-                      value={createForm.taxCode}
-                      onChangeText={(t) => setCreateForm(p => ({ ...p, taxCode: t }))}
-                      autoCapitalize="characters"
-                      editable={!createLoading}
-                    />
-                    <View style={{ height: 8 }} />
-                    <TextInput
-                      style={[styles.addressInput, styles.createFormInput]}
-                      placeholder="Tên tổ chức *"
-                      placeholderTextColor={Colors.textTertiary}
-                      value={createForm.organizationName}
-                      onChangeText={(t) => setCreateForm(p => ({ ...p, organizationName: t }))}
-                      editable={!createLoading}
-                    />
-                    <View style={{ height: 8 }} />
-                    <TextInput
-                      style={[styles.addressInput, styles.createFormInput]}
-                      placeholder="Người nhận"
-                      placeholderTextColor={Colors.textTertiary}
-                      value={createForm.receiverName}
-                      onChangeText={(t) => setCreateForm(p => ({ ...p, receiverName: t }))}
-                      editable={!createLoading}
-                    />
-                    <View style={{ height: 8 }} />
-                    <TextInput
-                      style={[styles.addressInput, styles.createFormInput]}
-                      placeholder="SĐT người nhận"
-                      placeholderTextColor={Colors.textTertiary}
-                      value={createForm.receiverPhone}
-                      onChangeText={(t) => setCreateForm(p => ({ ...p, receiverPhone: t }))}
-                      keyboardType="phone-pad"
-                      editable={!createLoading}
-                    />
-                    <View style={{ height: 8 }} />
-                    <TextInput
-                      style={[styles.addressInput, styles.createFormInput]}
-                      multiline
-                      numberOfLines={2}
-                      placeholder="Địa chỉ nhận hàng"
-                      placeholderTextColor={Colors.textTertiary}
-                      value={createForm.shippingAddress}
-                      onChangeText={(t) => setCreateForm(p => ({ ...p, shippingAddress: t }))}
-                      editable={!createLoading}
-                    />
-                    <View style={{ height: 8 }} />
-                    <TextInput
-                      style={[styles.addressInput, styles.createFormInput]}
-                      multiline
-                      numberOfLines={2}
-                      placeholder="Địa chỉ xuất hóa đơn"
-                      placeholderTextColor={Colors.textTertiary}
-                      value={createForm.billingAddress}
-                      onChangeText={(t) => setCreateForm(p => ({ ...p, billingAddress: t }))}
-                      editable={!createLoading}
-                    />
-
-                    <View style={styles.createFormActions}>
-                      <TouchableOpacity
-                        style={styles.createFormSaveBtn}
-                        onPress={handleCreateCustomer}
-                        disabled={createLoading}
-                        activeOpacity={0.85}
-                      >
-                        {createLoading ? (
-                          <ActivityIndicator size="small" color={Colors.white} />
-                        ) : (
-                          <Text style={styles.createFormSaveText}>Lưu</Text>
-                        )}
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.createFormBackBtn}
-                        onPress={() => {
-                          setShowCreateForm(false);
-                          setCreateForm({
-                            organizationName: '',
-                            taxCode: '',
-                            receiverName: '',
-                            receiverPhone: '',
-                            shippingAddress: '',
-                            billingAddress: '',
-                          });
-                        }}
-                        disabled={createLoading}
-                        activeOpacity={0.85}
-                      >
-                        <Text style={styles.createFormBackText}>Quay lại</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </>
-              ) : (
-                <>
-                  <View style={styles.modalHeader}>
-                    <Text style={styles.modalTitle}>Chọn người mua</Text>
-                    <TouchableOpacity onPress={() => {
-                      setShowCustomerPicker(false);
-                      setSearchTaxCode('');
-                    }}>
-                      <Ionicons name="close" size={24} color={Colors.textPrimary} />
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Tax code search */}
-                  <View style={styles.taxSearchRow}>
-                    <TextInput
-                      style={styles.taxSearchInput}
-                      placeholder="Nhập mã số thuế..."
-                      placeholderTextColor={Colors.textTertiary}
-                      value={searchTaxCode}
-                      onChangeText={setSearchTaxCode}
-                      autoCapitalize="characters"
-                    />
-                    <TouchableOpacity
-                      style={styles.taxSearchBtn}
-                      onPress={handleSearchByTaxCode}
-                      disabled={searchLoading}
-                      activeOpacity={0.85}
-                    >
-                      {searchLoading ? (
-                        <ActivityIndicator size="small" color={Colors.white} />
-                      ) : (
-                        <Text style={styles.taxSearchBtnText}>Xác nhận</Text>
-                      )}
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Divider */}
-                  <View style={styles.modalDivider}>
-                    <View style={styles.modalDividerLine} />
-                    <Text style={styles.modalDividerText}>hoặc chọn từ danh sách</Text>
-                    <View style={styles.modalDividerLine} />
-                  </View>
-
-                  {/* Customer list */}
-                  {loadingCustomers ? (
-                    <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 20 }} />
-                  ) : customers.length === 0 ? (
-                    <Text style={styles.modalEmptyText}>Không có khách hàng nào</Text>
-                  ) : (
-                    <FlatList
-                      data={customers}
-                      keyExtractor={(item) => String(item.id)}
-                      renderItem={({ item }) => {
-                        const isSelected = selectedCustomer?.id === item.id;
-                        return (
-                          <TouchableOpacity
-                            style={[styles.customerItem, isSelected && styles.customerItemActive]}
-                            onPress={() => handleSelectCustomer(item)}
-                          >
-                            <View style={styles.customerItemLeft}>
-                              <Text style={styles.customerItemName}>
-                                {item.organizationName || `KH-${item.id}`}
-                              </Text>
-                              {item.taxCode && (
-                                <Text style={styles.customerItemPhone}>MST: {item.taxCode}</Text>
-                              )}
-                            </View>
-                            <View style={styles.customerItemRight}>
-                              {isSelected ? (
-                                <Ionicons name="checkmark-circle" size={22} color={Colors.primary} />
-                              ) : (
-                                <View style={styles.customerRadio} />
-                              )}
-                            </View>
-                          </TouchableOpacity>
-                        );
-                      }}
-                      contentContainerStyle={styles.customerListContent}
-                    />
-                  )}
-                </>
-              )}
-            </View>
-          </KeyboardAvoidingView>
-        </Modal>
 
         {/* ═══ 2. Thông tin nhận hàng (Shipping) ═══ */}
         <View style={styles.sectionCard}>
@@ -990,7 +650,7 @@ const [searchSearched, setSearchSearched] = useState(false);
               >
                 <View style={styles.addrCardLeft}>
                   <View style={[styles.addrRadio, isActive && styles.addrRadioActive]}>
-                    {isActive && <View style={styles.addrRadioInner} />}
+                    {isActive ? <View style={styles.addrRadioInner} /> : null}
                   </View>
                 </View>
                 <View style={styles.addrCardContent}>
@@ -1026,7 +686,7 @@ const [searchSearched, setSearchSearched] = useState(false);
                 placeholder="Tên người nhận"
                 placeholderTextColor={Colors.textTertiary}
                 value={newAddress.receiverName}
-                onChangeText={(t) => setNewAddress(p => ({ ...p, receiverName: t }))}
+                onChangeText={(t) => setNewAddress((p) => ({ ...p, receiverName: t }))}
               />
               <View style={{ height: 8 }} />
               <TextInput
@@ -1034,7 +694,7 @@ const [searchSearched, setSearchSearched] = useState(false);
                 placeholder="Số điện thoại"
                 placeholderTextColor={Colors.textTertiary}
                 value={newAddress.receiverPhone}
-                onChangeText={(t) => setNewAddress(p => ({ ...p, receiverPhone: t }))}
+                onChangeText={(t) => setNewAddress((p) => ({ ...p, receiverPhone: t }))}
                 keyboardType="phone-pad"
               />
               <View style={{ height: 8 }} />
@@ -1045,21 +705,165 @@ const [searchSearched, setSearchSearched] = useState(false);
                 placeholder="Địa chỉ chi tiết"
                 placeholderTextColor={Colors.textTertiary}
                 value={newAddress.address}
-                onChangeText={(t) => setNewAddress(p => ({ ...p, address: t }))}
+                onChangeText={(t) => setNewAddress((p) => ({ ...p, address: t }))}
               />
               <View style={styles.addAddrActions}>
-                <TouchableOpacity style={styles.addAddrSaveBtn} onPress={handleAddAddress} activeOpacity={0.85}>
+                <TouchableOpacity
+                  style={styles.addAddrSaveBtn}
+                  onPress={handleAddAddress}
+                  activeOpacity={0.85}
+                >
                   <Text style={styles.addAddrSaveText}>Lưu</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.addAddrCancelBtn} onPress={() => setShowAddAddress(false)} activeOpacity={0.85}>
+                <TouchableOpacity
+                  style={styles.addAddrCancelBtn}
+                  onPress={() => setShowAddAddress(false)}
+                  activeOpacity={0.85}
+                >
                   <Text style={styles.addAddrCancelText}>Hủy</Text>
                 </TouchableOpacity>
               </View>
             </View>
           )}
+
+          {/* Ghi chú giao hàng */}
+          <View style={styles.deliveryNoteContainer}>
+            <Text style={styles.deliveryNoteLabel}>Ghi chú giao hàng (nếu có):</Text>
+            <TextInput
+              style={styles.deliveryNoteInput}
+              placeholder="Ví dụ: Giao giờ hành chính, gọi trước khi giao..."
+              placeholderTextColor={Colors.textTertiary}
+              value={deliveryNote}
+              onChangeText={setDeliveryNote}
+            />
+          </View>
         </View>
 
-        {/* ═══ 3. Phương thức thanh toán (Payment Method) ═══ */}
+        {/* ═══ 3. Vận chuyển & Chành xe (Transporter) ═══ */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionTitleWrapper}>
+              <Ionicons name="bus-outline" size={20} color={Colors.primary} />
+              <Text style={styles.sectionTitle}>Hình thức vận chuyển</Text>
+            </View>
+          </View>
+
+          {/* Segmented Control */}
+          <View style={styles.deliveryTypeToggleRow}>
+            <TouchableOpacity
+              style={[
+                styles.deliveryTypeToggleBtn,
+                deliveryType === 'TRANSPORTER' && styles.deliveryTypeToggleBtnActive,
+              ]}
+              onPress={() => setDeliveryType('TRANSPORTER')}
+              activeOpacity={0.85}
+            >
+              <Ionicons
+                name="bus-outline"
+                size={16}
+                color={deliveryType === 'TRANSPORTER' ? Colors.primary : Colors.textTertiary}
+              />
+              <Text
+                style={[
+                  styles.deliveryTypeToggleText,
+                  deliveryType === 'TRANSPORTER' && styles.deliveryTypeToggleTextActive,
+                ]}
+              >
+                Gửi Chành xe
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.deliveryTypeToggleBtn,
+                deliveryType === 'STANDARD' && styles.deliveryTypeToggleBtnActive,
+              ]}
+              onPress={() => setDeliveryType('STANDARD')}
+              activeOpacity={0.85}
+            >
+              <Ionicons
+                name="cube-outline"
+                size={16}
+                color={deliveryType === 'STANDARD' ? Colors.primary : Colors.textTertiary}
+              />
+              <Text
+                style={[
+                  styles.deliveryTypeToggleText,
+                  deliveryType === 'STANDARD' && styles.deliveryTypeToggleTextActive,
+                ]}
+              >
+                Giao tiêu chuẩn
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Chi tiết theo Delivery Type */}
+          {deliveryType === 'TRANSPORTER' ? (
+            <View style={{ marginTop: 12 }}>
+              {selectedTransporter ? (
+                <View style={styles.selectedTransporterCard}>
+                  <View style={styles.transporterCardHeader}>
+                    <View style={styles.transporterCardIcon}>
+                      <Ionicons name="bus" size={20} color={Colors.primary} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.transporterNameText}>{selectedTransporter.name}</Text>
+                      <Text style={styles.transporterRouteText}>
+                        Tuyến: {selectedTransporterRoute?.routeName || 'Tuyến mặc định'}
+                      </Text>
+                      {selectedTransporter.phone ? (
+                        <Text style={styles.transporterPhoneText}>
+                          SĐT: {selectedTransporter.phone}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+
+                  <View style={styles.transporterActionRow}>
+                    <TouchableOpacity
+                      style={styles.changeTransporterBtn}
+                      onPress={() => setShowTransporterPicker(true)}
+                    >
+                      <Ionicons name="swap-horizontal" size={14} color={Colors.primary} />
+                      <Text style={styles.changeTransporterText}>Đổi chành xe</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.removeTransporterBtn}
+                      onPress={() => {
+                        setSelectedTransporter(null);
+                        setSelectedTransporterRoute(null);
+                      }}
+                    >
+                      <Text style={styles.removeTransporterText}>Bỏ chọn</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={styles.emptyTransporterBox}
+                  onPress={() => setShowTransporterPicker(true)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="add-circle" size={28} color={Colors.primary} />
+                  <Text style={styles.emptyTransporterTitle}>Chưa chọn chành xe vận chuyển</Text>
+                  <Text style={styles.emptyTransporterSub}>
+                    Bấm vào đây để chọn chành xe quen thuộc, tra cứu theo tuyến hoặc tạo mới
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ) : (
+            <View style={styles.standardShippingNoteBox}>
+              <Ionicons name="information-circle-outline" size={18} color="#0284C7" />
+              <Text style={styles.standardShippingNoteText}>
+                Hàng hóa sẽ được đóng gói và bàn giao cho đơn vị chuyển phát nhanh tiêu chuẩn (GHTK / Viettel Post / Ahamove).
+              </Text>
+            </View>
+          )}
+        </View>
+
+
+        {/* ═══ 5. Phương thức thanh toán (Payment Method) ═══ */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionTitleWrapper}>
@@ -1078,10 +882,14 @@ const [searchSearched, setSearchSearched] = useState(false);
               activeOpacity={0.85}
             >
               <View style={styles.radioCircle}>
-                {paymentMethod === 'Tiền mặt' && <View style={styles.radioInnerCircle} />}
+                {paymentMethod === 'Tiền mặt' ? <View style={styles.radioInnerCircle} /> : null}
               </View>
               <View style={styles.paymentIconWrapper}>
-                <Ionicons name="cash-outline" size={18} color={paymentMethod === 'Tiền mặt' ? Colors.white : Colors.textSecondary} />
+                <Ionicons
+                  name="cash-outline"
+                  size={18}
+                  color={paymentMethod === 'Tiền mặt' ? Colors.white : Colors.textSecondary}
+                />
               </View>
               <View style={styles.paymentTextWrapper}>
                 <Text style={styles.paymentTitle}>Tiền mặt khi nhận hàng (COD)</Text>
@@ -1098,10 +906,14 @@ const [searchSearched, setSearchSearched] = useState(false);
               activeOpacity={0.85}
             >
               <View style={styles.radioCircle}>
-                {paymentMethod === 'Chuyển khoản' && <View style={styles.radioInnerCircle} />}
+                {paymentMethod === 'Chuyển khoản' ? <View style={styles.radioInnerCircle} /> : null}
               </View>
               <View style={styles.paymentIconWrapper}>
-                <Ionicons name="business-outline" size={18} color={paymentMethod === 'Chuyển khoản' ? Colors.white : Colors.textSecondary} />
+                <Ionicons
+                  name="business-outline"
+                  size={18}
+                  color={paymentMethod === 'Chuyển khoản' ? Colors.white : Colors.textSecondary}
+                />
               </View>
               <View style={styles.paymentTextWrapper}>
                 <Text style={styles.paymentTitle}>Chuyển khoản ngân hàng</Text>
@@ -1118,10 +930,14 @@ const [searchSearched, setSearchSearched] = useState(false);
               activeOpacity={0.85}
             >
               <View style={styles.radioCircle}>
-                {paymentMethod === 'Thẻ tín dụng' && <View style={styles.radioInnerCircle} />}
+                {paymentMethod === 'Thẻ tín dụng' ? <View style={styles.radioInnerCircle} /> : null}
               </View>
               <View style={styles.paymentIconWrapper}>
-                <Ionicons name="card-outline" size={18} color={paymentMethod === 'Thẻ tín dụng' ? Colors.white : Colors.textSecondary} />
+                <Ionicons
+                  name="card-outline"
+                  size={18}
+                  color={paymentMethod === 'Thẻ tín dụng' ? Colors.white : Colors.textSecondary}
+                />
               </View>
               <View style={styles.paymentTextWrapper}>
                 <Text style={styles.paymentTitle}>Thẻ Tín dụng / Ghi nợ</Text>
@@ -1131,42 +947,7 @@ const [searchSearched, setSearchSearched] = useState(false);
           </View>
         </View>
 
-        {/* ═══ 4. Mã khuyến mãi (Promo Code) ═══ */}
-        <View style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionTitleWrapper}>
-              <Ionicons name="pricetag-outline" size={18} color={Colors.primary} />
-              <Text style={styles.sectionTitle}>Mã khuyến mãi</Text>
-            </View>
-          </View>
-
-          <View style={styles.couponRow}>
-            <TextInput
-              style={styles.couponInput}
-              placeholder="Nhập mã ưu đãi của bạn..."
-              placeholderTextColor={Colors.textTertiary}
-              value={couponCode}
-              onChangeText={setCouponCode}
-              autoCapitalize="characters"
-            />
-            <TouchableOpacity style={styles.couponApplyBtn} onPress={handleApplyCoupon} activeOpacity={0.8}>
-              <Text style={styles.couponApplyText}>Áp dụng</Text>
-            </TouchableOpacity>
-          </View>
-
-          {appliedPromo && (
-            <View style={styles.appliedPromoContainer}>
-              <View style={styles.appliedPromoChip}>
-                <Text style={styles.appliedPromoText}>{appliedPromo}</Text>
-                <TouchableOpacity onPress={handleRemoveCoupon}>
-                  <Ionicons name="close-circle" size={16} color="#0D9488" />
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-        </View>
-
-        {/* ═══ 5. Ngày muốn nhận hàng ═══ */}
+        {/* ═══ 6. Ngày muốn nhận hàng ═══ */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionTitleWrapper}>
@@ -1190,33 +971,36 @@ const [searchSearched, setSearchSearched] = useState(false);
             </Text>
           </TouchableOpacity>
 
-          {/* Custom date picker modal */}
+          {/* Custom Date Picker Modal */}
           <Modal visible={showDatePicker} transparent animationType="slide">
             <View style={styles.datePickerOverlay}>
               <View style={styles.datePickerContainer}>
-                {/* Header */}
                 <View style={styles.datePickerHeader}>
-                  <TouchableOpacity onPress={() => setPickerMonthOffset(p => p - 1)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => setPickerMonthOffset((p) => p - 1)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  >
                     <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
                   </TouchableOpacity>
                   <Text style={styles.datePickerMonthTitle}>
                     {MONTH_NAMES[calMonth]} {calYear}
                   </Text>
-                  <TouchableOpacity onPress={() => setPickerMonthOffset(p => p + 1)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => setPickerMonthOffset((p) => p + 1)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  >
                     <Ionicons name="chevron-forward" size={22} color={Colors.textPrimary} />
                   </TouchableOpacity>
                 </View>
 
-                {/* Day of week labels */}
                 <View style={styles.datePickerWeekRow}>
-                  {DAY_LABELS.map(label => (
+                  {DAY_LABELS.map((label) => (
                     <View key={label} style={styles.datePickerWeekCell}>
                       <Text style={styles.datePickerWeekLabel}>{label}</Text>
                     </View>
                   ))}
                 </View>
 
-                {/* Calendar grid */}
                 <View style={styles.datePickerGrid}>
                   {calDays.map((day, i) => (
                     <View key={i} style={styles.datePickerDayCell}>
@@ -1228,32 +1012,41 @@ const [searchSearched, setSearchSearched] = useState(false);
                               calMonth === desiredDeliveryDate.getMonth() &&
                               day === desiredDeliveryDate.getDate() &&
                               styles.datePickerDayBtnSelected,
-                            isDateDisabled(day, calMonth, calYear) && styles.datePickerDayBtnDisabled,
+                            isDateDisabled(day, calMonth, calYear) &&
+                              styles.datePickerDayBtnDisabled,
                           ]}
-                          onPress={() => !isDateDisabled(day, calMonth, calYear) && handleSelectDate(day)}
+                          onPress={() =>
+                            !isDateDisabled(day, calMonth, calYear) && handleSelectDate(day)
+                          }
                           disabled={isDateDisabled(day, calMonth, calYear)}
                           activeOpacity={0.7}
                         >
-                          <Text style={[
-                            styles.datePickerDayText,
-                            calYear === desiredDeliveryDate.getFullYear() &&
-                              calMonth === desiredDeliveryDate.getMonth() &&
-                              day === desiredDeliveryDate.getDate() &&
-                              styles.datePickerDayTextSelected,
-                            isDateDisabled(day, calMonth, calYear) && styles.datePickerDayTextDisabled,
-                            new Date(calYear, calMonth, day).toDateString() === todayStr &&
-                              !(calYear === desiredDeliveryDate.getFullYear() &&
+                          <Text
+                            style={[
+                              styles.datePickerDayText,
+                              calYear === desiredDeliveryDate.getFullYear() &&
                                 calMonth === desiredDeliveryDate.getMonth() &&
-                                day === desiredDeliveryDate.getDate()) &&
-                              styles.datePickerDayTextToday,
-                          ]}>{day}</Text>
+                                day === desiredDeliveryDate.getDate() &&
+                                styles.datePickerDayTextSelected,
+                              isDateDisabled(day, calMonth, calYear) &&
+                                styles.datePickerDayTextDisabled,
+                              new Date(calYear, calMonth, day).toDateString() === todayStr &&
+                                !(
+                                  calYear === desiredDeliveryDate.getFullYear() &&
+                                  calMonth === desiredDeliveryDate.getMonth() &&
+                                  day === desiredDeliveryDate.getDate()
+                                ) &&
+                                styles.datePickerDayTextToday,
+                            ]}
+                          >
+                            {day}
+                          </Text>
                         </TouchableOpacity>
                       ) : null}
                     </View>
                   ))}
                 </View>
 
-                {/* Actions */}
                 <View style={styles.datePickerActions}>
                   <TouchableOpacity
                     style={styles.datePickerCancelBtn}
@@ -1271,20 +1064,30 @@ const [searchSearched, setSearchSearched] = useState(false);
           </Modal>
         </View>
 
-        {/* ═══ 6. Tóm tắt đơn hàng (Order Summary) ═══ */}
+        {/* ═══ 8. Tóm tắt đơn hàng (Order Summary) ═══ */}
         <View style={styles.sectionCard}>
           <Text style={styles.summaryTitle}>Tóm tắt đơn hàng</Text>
           <View style={styles.divider} />
 
           <View style={styles.summaryItemsList}>
-            {items.map((item) => (
+            {items.map((item: any) => (
               <View key={String(item.product.id)} style={styles.summaryItemRow}>
                 <View style={styles.itemImageWrapper}>
                   {item.product.imageUrl ? (
-                    <Image source={{ uri: resolveImageUrl(item.product.imageUrl) }} style={styles.itemImage} />
+                    <Image
+                      source={{ uri: resolveImageUrl(item.product.imageUrl) }}
+                      style={styles.itemImage}
+                    />
                   ) : (
                     <Text style={styles.itemImageText}>
-                      {item.product.name ? item.product.name.split(' ').slice(0, 2).map(n => n[0]).join('').toUpperCase() : 'SP'}
+                      {item.product.name
+                        ? item.product.name
+                            .split(' ')
+                            .slice(0, 2)
+                            .map((n: string) => n[0])
+                            .join('')
+                            .toUpperCase()
+                        : 'SP'}
                     </Text>
                   )}
                 </View>
@@ -1295,7 +1098,14 @@ const [searchSearched, setSearchSearched] = useState(false);
                   <Text style={styles.itemQty}>SL: {item.quantity}</Text>
                 </View>
                 <Text style={styles.itemPrice}>
-                  {((item.product.appliedPrice && item.product.appliedPrice !== -1 ? item.product.appliedPrice : item.product.basePrice && item.product.basePrice !== -1 ? item.product.basePrice : 0) * item.quantity).toLocaleString('vi-VN')}đ
+                  {(
+                    (item.product.appliedPrice && item.product.appliedPrice !== -1
+                      ? item.product.appliedPrice
+                      : item.product.basePrice && item.product.basePrice !== -1
+                      ? item.product.basePrice
+                      : 0) * item.quantity
+                  ).toLocaleString('vi-VN')}
+                  đ
                 </Text>
               </View>
             ))}
@@ -1312,9 +1122,11 @@ const [searchSearched, setSearchSearched] = useState(false);
               <Text style={styles.pricingLabel}>Phí vận chuyển</Text>
               <Text style={styles.pricingValue}>{baseShippingFee.toLocaleString('vi-VN')}đ</Text>
             </View>
-            {appliedPromo === 'FREESHIP_AGENCY' && (
+            {promoDiscount > 0 && (
               <View style={styles.pricingLine}>
-                <Text style={[styles.pricingLabel, { color: '#0D9488' }]}>Giảm giá mã ưu đãi</Text>
+                <Text style={[styles.pricingLabel, { color: '#0D9488' }]}>
+                  Giảm giá mã ưu đãi {appliedPromo ? `(${appliedPromo})` : ''}
+                </Text>
                 <Text style={[styles.pricingValue, { color: '#0D9488', fontWeight: '700' }]}>
                   -{promoDiscount.toLocaleString('vi-VN')}đ
                 </Text>
@@ -1329,6 +1141,106 @@ const [searchSearched, setSearchSearched] = useState(false);
             <Text style={styles.grandTotalValue}>{grandTotal.toLocaleString('vi-VN')}đ</Text>
           </View>
           <Text style={styles.taxNote}>(Đã bao gồm thuế GTGT)</Text>
+        </View>
+
+        {/* ═══ 8. Mã khuyến mãi (Chọn ở cuối màn hình trên Điều chỉnh giá bán hoặc kỳ hạn nợ) ═══ */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionTitleWrapper}>
+              <Ionicons name="pricetag-outline" size={18} color={Colors.primary} />
+              <Text style={styles.sectionTitle}>Mã khuyến mãi</Text>
+            </View>
+            {appliedPromo ? (
+              <View style={styles.appliedPromoBadge}>
+                <Ionicons name="checkmark-circle" size={13} color="#0D9488" />
+                <Text style={styles.appliedPromoBadgeText}>Đã áp dụng</Text>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.couponRow}>
+            <TextInput
+              style={styles.couponInput}
+              placeholder="Nhập mã ưu đãi..."
+              placeholderTextColor={Colors.textTertiary}
+              value={couponCode}
+              onChangeText={setCouponCode}
+              autoCapitalize="characters"
+            />
+            <TouchableOpacity
+              style={styles.couponApplyBtn}
+              onPress={() => handleApplyPromo()}
+              disabled={validatingPromo}
+              activeOpacity={0.8}
+            >
+              {validatingPromo ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <Text style={styles.couponApplyText}>Áp dụng</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {appliedPromo ? (
+            <View style={styles.appliedPromoContainer}>
+              <View style={styles.appliedPromoChip}>
+                <Ionicons name="pricetag" size={13} color="#0D9488" />
+                <Text style={styles.appliedPromoText}>{appliedPromo}</Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setAppliedPromo(null);
+                    setPromoDiscountAmount(0);
+                  }}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="close-circle" size={16} color="#0D9488" />
+                </TouchableOpacity>
+              </View>
+              {promoDiscount > 0 ? (
+                <Text style={styles.appliedPromoDiscountText}>
+                  Tiết kiệm: -{promoDiscount.toLocaleString('vi-VN')}đ
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Quick pick vouchers if available */}
+          {availablePromos.length > 0 ? (
+            <View style={styles.quickPromosContainer}>
+              <Text style={styles.quickPromosTitle}>Voucher khả dụng:</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickPromosScroll}
+              >
+                {availablePromos.map((p) => {
+                  const isCurrent = appliedPromo === p.code;
+                  return (
+                    <TouchableOpacity
+                      key={String(p.id)}
+                      style={[styles.quickPromoChip, isCurrent && styles.quickPromoChipActive]}
+                      onPress={() => handleApplyPromo(p.code)}
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons
+                        name={isCurrent ? 'checkmark-circle' : 'ticket-outline'}
+                        size={13}
+                        color={isCurrent ? '#ffffff' : Colors.primary}
+                      />
+                      <Text
+                        style={[
+                          styles.quickPromoChipText,
+                          isCurrent && styles.quickPromoChipTextActive,
+                        ]}
+                      >
+                        {p.code}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
         </View>
 
         {/* Price adjustment button — WHOLESALE only */}
@@ -1355,7 +1267,12 @@ const [searchSearched, setSearchSearched] = useState(false);
           ) : (
             <>
               <Text style={styles.confirmOrderText}>Xác nhận đặt hàng</Text>
-              <Ionicons name="arrow-forward" size={18} color={Colors.white} style={styles.confirmOrderArrow} />
+              <Ionicons
+                name="arrow-forward"
+                size={18}
+                color={Colors.white}
+                style={styles.confirmOrderArrow}
+              />
             </>
           )}
         </TouchableOpacity>
@@ -1368,6 +1285,32 @@ const [searchSearched, setSearchSearched] = useState(false);
 
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      {/* Buyer Selector Modal for Duplicate Order */}
+      <BuyerSelectorModal
+        visible={showDuplicateModal}
+        onClose={() => setShowDuplicateModal(false)}
+        onSelected={(buyer) => {
+          setShowDuplicateModal(false);
+          handleDuplicateToBuyer(buyer);
+        }}
+        title="Nhân bản đơn hàng cho khách khác"
+        subtitle="Chọn người mua để sao chép toàn bộ sản phẩm của đơn này sang giỏ hàng của họ"
+      />
+
+      {/* Transporter Picker Modal */}
+      <TransporterPickerModal
+        visible={showTransporterPicker}
+        onClose={() => setShowTransporterPicker(false)}
+        customerId={selectedCustomer?.id}
+        deliveryAddress={shippingAddress}
+        selectedTransporter={selectedTransporter}
+        selectedRoute={selectedTransporterRoute}
+        onSelect={(transporter, route) => {
+          setSelectedTransporter(transporter);
+          setSelectedTransporterRoute(route || null);
+        }}
+      />
 
       {/* Price adjustment modal */}
       <Modal visible={showPriceAdjust} transparent animationType="slide">
@@ -1388,10 +1331,12 @@ const [searchSearched, setSearchSearched] = useState(false);
               keyExtractor={(item) => String(item.product.id)}
               contentContainerStyle={styles.priceAdjustList}
               renderItem={({ item }) => {
-                const currentPrice = item.product.appliedPrice && item.product.appliedPrice !== -1
-                  ? item.product.appliedPrice
-                  : item.product.basePrice && item.product.basePrice !== -1
-                    ? item.product.basePrice : 0;
+                const currentPrice =
+                  item.product.appliedPrice && item.product.appliedPrice !== -1
+                    ? item.product.appliedPrice
+                    : item.product.basePrice && item.product.basePrice !== -1
+                    ? item.product.basePrice
+                    : 0;
                 return (
                   <View style={styles.priceAdjustItem}>
                     <View style={styles.priceAdjustItemLeft}>
@@ -1409,10 +1354,12 @@ const [searchSearched, setSearchSearched] = useState(false);
                         placeholderTextColor={Colors.textTertiary}
                         keyboardType="numeric"
                         value={adjustPrices[item.product.id] ?? ''}
-                        onChangeText={(text) => setAdjustPrices(prev => ({
-                          ...prev,
-                          [item.product.id]: text,
-                        }))}
+                        onChangeText={(text) =>
+                          setAdjustPrices((prev) => ({
+                            ...prev,
+                            [item.product.id]: text,
+                          }))
+                        }
                       />
                       <Text style={styles.priceAdjustUnit}>đ</Text>
                     </View>
@@ -1481,7 +1428,95 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
 
-  // Generic Card Container
+  // 1. Khối Người Mua (Buyer Lock)
+  buyerCard: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1.5,
+    borderColor: '#BFDBFE',
+    padding: 16,
+    marginBottom: 16,
+    ...Shadow.sm,
+  },
+  buyerCardHeader: {
+    marginBottom: 8,
+  },
+  buyerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  buyerSectionTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1D4ED8',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  buyerName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1E3A8A',
+    marginTop: 2,
+  },
+  buyerLockBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  buyerLockText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  buyerDetailsBox: {
+    backgroundColor: 'rgba(255,255,255,0.7)',
+    borderRadius: BorderRadius.md,
+    padding: 10,
+    marginTop: 6,
+    gap: 4,
+  },
+  buyerInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  buyerDetailLabel: {
+    fontSize: 12,
+    color: '#4B5563',
+    fontWeight: '500',
+  },
+  buyerDetailValue: {
+    fontSize: 12,
+    color: '#1F2937',
+    fontWeight: '600',
+  },
+  duplicateOrderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    borderStyle: 'dashed',
+    borderRadius: BorderRadius.md,
+    paddingVertical: 10,
+    marginTop: 12,
+  },
+  duplicateOrderBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+
+  // Generic Card
   sectionCard: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.lg,
@@ -1517,6 +1552,281 @@ const styles = StyleSheet.create({
     gap: 12,
   },
 
+  // Delivery Type Toggle (Chành xe vs Tiêu chuẩn)
+  deliveryTypeToggleRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  deliveryTypeToggleBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surface,
+  },
+  deliveryTypeToggleBtnActive: {
+    borderColor: Colors.primary,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1.5,
+  },
+  deliveryTypeToggleText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textTertiary,
+  },
+  deliveryTypeToggleTextActive: {
+    color: Colors.primary,
+    fontWeight: '700',
+  },
+
+  // Selected Transporter Card
+  selectedTransporterCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: BorderRadius.md,
+    padding: 12,
+  },
+  transporterCardHeader: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  transporterCardIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  transporterNameText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  transporterRouteText: {
+    fontSize: 12,
+    color: '#059669',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  transporterPhoneText: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  transporterActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  changeTransporterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: '#EFF6FF',
+  },
+  changeTransporterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  removeTransporterBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  removeTransporterText: {
+    fontSize: 12,
+    color: '#EF4444',
+    fontWeight: '600',
+  },
+
+  // Empty Transporter Box
+  emptyTransporterBox: {
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    borderStyle: 'dashed',
+    borderRadius: BorderRadius.md,
+    backgroundColor: '#F0F9FF',
+    paddingVertical: 18,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyTransporterTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  emptyTransporterSub: {
+    fontSize: 12,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  standardShippingNoteBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F0F9FF',
+    borderRadius: BorderRadius.md,
+    padding: 12,
+    marginTop: 12,
+  },
+  standardShippingNoteText: {
+    fontSize: 12,
+    color: '#0369A1',
+    flex: 1,
+    lineHeight: 18,
+  },
+
+  // Multi-address
+  addrCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    padding: 12,
+    marginBottom: 8,
+    backgroundColor: Colors.surface,
+  },
+  addrCardActive: {
+    borderColor: Colors.primary,
+    backgroundColor: '#F0F4FA',
+  },
+  addrCardLeft: {
+    marginRight: 10,
+  },
+  addrRadio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addrRadioActive: {
+    borderColor: Colors.primary,
+  },
+  addrRadioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.primary,
+  },
+  addrCardContent: {
+    flex: 1,
+  },
+  addrName: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textPrimary,
+  },
+  addrPhone: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    marginVertical: 1,
+  },
+  addrDetail: {
+    fontSize: FontSize.xs,
+    color: Colors.textTertiary,
+    lineHeight: 16,
+  },
+  addrDeleteBtn: {
+    padding: 4,
+  },
+  addAddrBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    borderStyle: 'dashed',
+    marginTop: 4,
+  },
+  addAddrBtnText: {
+    fontSize: FontSize.sm,
+    color: Colors.primary,
+    fontWeight: FontWeight.semibold,
+  },
+  addAddrForm: {
+    marginTop: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.background,
+  },
+  addAddrActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+  },
+  addAddrSaveBtn: {
+    flex: 1,
+    backgroundColor: Colors.primary,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.sm,
+    alignItems: 'center',
+  },
+  addAddrSaveText: {
+    color: Colors.white,
+    fontWeight: FontWeight.bold,
+    fontSize: FontSize.sm,
+  },
+  addAddrCancelBtn: {
+    flex: 1,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.sm,
+    alignItems: 'center',
+  },
+  addAddrCancelText: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.sm,
+  },
+  deliveryNoteContainer: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
+  },
+  deliveryNoteLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+    marginBottom: 6,
+  },
+  deliveryNoteInput: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.background,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: FontSize.sm,
+    color: Colors.textPrimary,
+  },
+
   // Invoice
   invoiceToggleRow: {
     flexDirection: 'row',
@@ -1546,23 +1856,6 @@ const styles = StyleSheet.create({
   invoiceToggleTextActive: {
     color: Colors.primary,
   },
-  selectedCustInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.primarySoft,
-    borderRadius: BorderRadius.sm,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    marginBottom: 12,
-  },
-  selectedCustText: {
-    fontSize: FontSize.xs,
-    fontWeight: FontWeight.semibold,
-    color: Colors.primary,
-  },
-
-  // Address cards (shared between invoice + shipping)
   editAddressContainer: {
     marginTop: 4,
   },
@@ -1608,7 +1901,7 @@ const styles = StyleSheet.create({
   addressPhone: {
     fontSize: FontSize.xs,
     color: Colors.textSecondary,
-    marginBottom: 10,
+    marginBottom: 6,
   },
   addressDetail: {
     fontSize: FontSize.xs,
@@ -1616,236 +1909,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
 
-  // Tax code search in modal
-  taxSearchRow: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  taxSearchInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.background,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: FontSize.sm,
-    color: Colors.textPrimary,
-  },
-  taxSearchBtn: {
-    backgroundColor: Colors.primary,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  taxSearchBtnText: {
-    fontSize: FontSize.xs,
-    fontWeight: FontWeight.bold,
-    color: Colors.white,
-  },
-  modalDivider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    marginBottom: 8,
-  },
-  modalDividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: Colors.border,
-  },
-  modalDividerText: {
-    marginHorizontal: 10,
-    fontSize: FontSize.xs,
-    color: Colors.textTertiary,
-  },
-
-  // Customer Picker Modal styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalContainer: {
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: BorderRadius.lg,
-    borderTopRightRadius: BorderRadius.lg,
-    maxHeight: '70%',
-    paddingBottom: 30,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  modalTitle: {
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.bold,
-    color: Colors.textPrimary,
-  },
-  modalEmptyText: {
-    textAlign: 'center',
-    color: Colors.textTertiary,
-    paddingVertical: 40,
-    fontSize: FontSize.sm,
-  },
-  customerListContent: {
-    paddingHorizontal: 16,
-  },
-  customerItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  customerItemActive: {
-    backgroundColor: '#F0F4FA',
-    marginHorizontal: -16,
-    paddingHorizontal: 16,
-  },
-  customerItemLeft: {
-    flex: 1,
-  },
-  customerItemName: {
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.semibold,
-    color: Colors.textPrimary,
-  },
-  customerItemPhone: {
-    fontSize: FontSize.xs,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  customerItemRight: {
-    marginLeft: 12,
-  },
-  customerRadio: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-  },
-
-  // Multi-address styles
-  addrCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    padding: 12,
-    marginBottom: 8,
-    backgroundColor: Colors.surface,
-  },
-  addrCardActive: {
-    borderColor: Colors.primary,
-    backgroundColor: '#F0F4FA',
-  },
-  addrCardLeft: {
-    marginRight: 10,
-  },
-  addrRadio: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addrRadioActive: {
-    borderColor: Colors.primary,
-  },
-  addrRadioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: Colors.primary,
-  },
-  addrCardContent: {
-    flex: 1,
-  },
-  addrName: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.bold,
-    color: Colors.textPrimary,
-  },
-  addrPhone: {
-    fontSize: FontSize.xs,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  addrDetail: {
-    fontSize: FontSize.xs,
-    color: Colors.textTertiary,
-    marginTop: 2,
-    lineHeight: 15,
-  },
-  addrDeleteBtn: {
-    padding: 4,
-    marginLeft: 8,
-  },
-  addAddrBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: Colors.primary,
-    borderRadius: BorderRadius.md,
-    borderStyle: 'dashed',
-    padding: 12,
-    marginTop: 4,
-  },
-  addAddrBtnText: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.semibold,
-    color: Colors.primary,
-  },
-  addAddrForm: {
-    marginTop: 8,
-  },
-  addAddrActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 10,
-  },
-  addAddrSaveBtn: {
-    flex: 1,
-    backgroundColor: Colors.primary,
-    borderRadius: BorderRadius.md,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
-  addAddrSaveText: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.bold,
-    color: Colors.white,
-  },
-  addAddrCancelBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
-  addAddrCancelText: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.semibold,
-    color: Colors.textSecondary,
-  },
-
-  // Payment Section styles
+  // Payment Method
   paymentList: {
     gap: 10,
   },
@@ -1863,11 +1927,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#F0F4FA',
   },
   radioCircle: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     borderWidth: 1.5,
-    borderColor: Colors.primary,
+    borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1879,32 +1943,32 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
   paymentIconWrapper: {
-    backgroundColor: Colors.primary,
     width: 32,
     height: 32,
-    borderRadius: 6,
+    borderRadius: 16,
+    backgroundColor: '#EFF6FF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 10,
   },
   paymentTextWrapper: {
     flex: 1,
   },
   paymentTitle: {
-    fontSize: FontSize.sm - 1,
-    fontWeight: FontWeight.bold,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
     color: Colors.textPrimary,
   },
   paymentDesc: {
-    fontSize: FontSize.xs - 1,
-    color: Colors.textSecondary,
+    fontSize: FontSize.xs,
+    color: Colors.textTertiary,
     marginTop: 2,
   },
 
-  // Coupon styles
+  // Promo Coupon
   couponRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
   },
   couponInput: {
     flex: 1,
@@ -1925,24 +1989,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   couponApplyText: {
-    fontSize: FontSize.xs,
-    fontWeight: FontWeight.bold,
     color: Colors.white,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
   },
   appliedPromoContainer: {
     marginTop: 10,
-    flexDirection: 'row',
   },
   appliedPromoChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(13,148,136,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(13,148,136,0.25)',
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+    backgroundColor: '#CCFBF1',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    alignSelf: 'flex-start',
   },
   appliedPromoText: {
     fontSize: FontSize.xs,
@@ -1950,215 +2012,32 @@ const styles = StyleSheet.create({
     color: '#0D9488',
   },
 
-  // Summary Card styles
-  summaryTitle: {
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.bold,
-    color: Colors.textPrimary,
-    marginBottom: 8,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.divider,
-    marginVertical: 10,
-  },
-  summaryItemsList: {
-    gap: 12,
-  },
-  summaryItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  itemImageWrapper: {
-    width: 44,
-    height: 44,
-    borderRadius: BorderRadius.xs,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  itemImage: {
-    width: '100%',
-    height: '100%',
-  },
-  itemImageText: {
-    fontSize: FontSize.xs,
-    fontWeight: FontWeight.bold,
-    color: Colors.primary,
-  },
-  itemDetails: {
-    flex: 1,
-  },
-  itemName: {
-    fontSize: FontSize.xs,
-    fontWeight: FontWeight.bold,
-    color: Colors.textPrimary,
-  },
-  itemQty: {
-    fontSize: FontSize.xs - 1,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  itemPrice: {
-    fontSize: FontSize.xs,
-    fontWeight: FontWeight.semibold,
-    color: Colors.textPrimary,
-  },
-  pricingLines: {
-    gap: 8,
-  },
-  pricingLine: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  pricingLabel: {
-    fontSize: FontSize.sm - 1,
-    color: Colors.textSecondary,
-  },
-  pricingValue: {
-    fontSize: FontSize.sm - 1,
-    fontWeight: FontWeight.semibold,
-    color: Colors.textPrimary,
-  },
-  grandDivider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginTop: 12,
-    marginBottom: 10,
-  },
-  grandTotalLine: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  grandTotalLabel: {
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.bold,
-    color: Colors.textPrimary,
-  },
-  grandTotalValue: {
-    fontSize: FontSize.lg,
-    fontWeight: FontWeight.extrabold,
-    color: Colors.primary,
-  },
-  taxNote: {
-    fontSize: FontSize.xs - 1,
-    color: Colors.textTertiary,
-    textAlign: 'right',
-    marginTop: 2,
-    fontStyle: 'italic',
-  },
-
-  // CTA button
-  confirmOrderBtn: {
-    backgroundColor: Colors.primary,
-    borderRadius: BorderRadius.md,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    ...Shadow.md,
-    shadowColor: Colors.primary,
-    marginTop: 10,
-  },
-  confirmOrderText: {
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.bold,
-    color: Colors.white,
-  },
-  confirmOrderArrow: {
-    marginTop: 1,
-  },
-
-  // Security Footer
-  securityFooter: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 16,
-  },
-  securityText: {
-    fontSize: FontSize.xs - 1,
-    color: Colors.textTertiary,
-  },
-
-  // Create Customer Form
-  createFormContainer: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 20,
-  },
-  createFormInput: {
-    fontSize: FontSize.sm,
-  },
-  createFormActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 16,
-  },
-  createFormSaveBtn: {
-    flex: 1,
-    backgroundColor: Colors.primary,
-    borderRadius: BorderRadius.md,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  createFormSaveText: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.bold,
-    color: Colors.white,
-  },
-  createFormBackBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  createFormBackText: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.semibold,
-    color: Colors.textSecondary,
-  },
-
   // Date picker
   datePickerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.md,
-    padding: 14,
+    padding: 12,
     backgroundColor: Colors.background,
   },
   datePickerText: {
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.semibold,
+    fontSize: FontSize.sm,
     color: Colors.textPrimary,
   },
-
-  // Custom date picker modal
   datePickerOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
-    alignItems: 'center',
+    padding: 20,
   },
   datePickerContainer: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.lg,
-    width: '85%',
     padding: 20,
-    ...Shadow.md,
+    ...Shadow.lg,
   },
   datePickerHeader: {
     flexDirection: 'row',
@@ -2240,6 +2119,105 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     fontWeight: FontWeight.semibold,
     color: Colors.textSecondary,
+  },
+
+  // Summary
+  summaryTitle: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: 12,
+  },
+  summaryItemsList: {
+    gap: 10,
+  },
+  summaryItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  itemImageWrapper: {
+    width: 44,
+    height: 44,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  itemImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  itemImageText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textTertiary,
+  },
+  itemDetails: {
+    flex: 1,
+  },
+  itemName: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.medium,
+    color: Colors.textPrimary,
+  },
+  itemQty: {
+    fontSize: FontSize.xs,
+    color: Colors.textTertiary,
+    marginTop: 2,
+  },
+  itemPrice: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+  },
+  pricingLines: {
+    gap: 8,
+  },
+  pricingLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  pricingLabel: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+  },
+  pricingValue: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textPrimary,
+  },
+  grandDivider: {
+    height: 1.5,
+    backgroundColor: Colors.border,
+    marginVertical: 12,
+  },
+  grandTotalLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  grandTotalLabel: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+  },
+  grandTotalValue: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.bold,
+    color: Colors.primary,
+  },
+  taxNote: {
+    fontSize: FontSize.xs,
+    color: Colors.textTertiary,
+    marginTop: 4,
+    textAlign: 'right',
   },
 
   // Price adjustment
@@ -2359,5 +2337,229 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     fontWeight: FontWeight.bold,
     color: Colors.white,
+  },
+
+  // CTA & Footer
+  confirmOrderBtn: {
+    backgroundColor: Colors.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: BorderRadius.lg,
+    ...Shadow.md,
+  },
+  confirmOrderText: {
+    color: Colors.white,
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+  },
+  confirmOrderArrow: {
+    marginLeft: 4,
+  },
+  securityFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 14,
+  },
+  securityText: {
+    fontSize: FontSize.xs,
+    color: Colors.textTertiary,
+  },
+
+  // Generic modal styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContainer: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: BorderRadius.lg,
+    borderTopRightRadius: BorderRadius.lg,
+    paddingBottom: 30,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  modalTitle: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+  },
+
+  // Invoice customer-locked card styles
+  invoiceCustomerBadge: {
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+  },
+  invoiceCustomerBadgeText: {
+    fontSize: 11,
+    color: '#0369A1',
+    fontWeight: FontWeight.bold,
+  },
+  invoiceCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: BorderRadius.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  invoiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  invoiceNameText: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+    color: Colors.textPrimary,
+    flex: 1,
+  },
+  invoiceDetailItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 4,
+    gap: 6,
+  },
+  invoiceLabel: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    fontWeight: FontWeight.medium,
+    width: 100,
+  },
+  invoiceValue: {
+    fontSize: FontSize.xs,
+    color: Colors.textPrimary,
+    flex: 1,
+    fontWeight: FontWeight.semibold,
+  },
+  invoiceNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  invoiceNoteText: {
+    fontSize: 11,
+    color: '#64748B',
+    flex: 1,
+    fontStyle: 'italic',
+  },
+  invoiceEmailSection: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  invoiceEmailLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  invoiceEmailLabel: {
+    fontSize: FontSize.xs,
+    color: Colors.textPrimary,
+    fontWeight: FontWeight.bold,
+  },
+  invoiceEmailInputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: 10,
+    paddingVertical: Platform.OS === 'ios' ? 8 : 4,
+  },
+  invoiceEmailInput: {
+    flex: 1,
+    fontSize: FontSize.sm,
+    color: Colors.textPrimary,
+    paddingVertical: 2,
+  },
+  invoiceEmailClearBtn: {
+    padding: 4,
+  },
+  invoiceEmailHint: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 4,
+    fontStyle: 'italic',
+  },
+
+  // Applied Promo & Quick Promo styles
+  appliedPromoBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F0FDFA',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.full,
+  },
+  appliedPromoBadgeText: {
+    fontSize: 11,
+    color: '#0D9488',
+    fontWeight: FontWeight.bold,
+  },
+  appliedPromoDiscountText: {
+    fontSize: 12,
+    color: '#0D9488',
+    fontWeight: FontWeight.bold,
+    marginTop: 4,
+  },
+  quickPromosContainer: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
+  },
+  quickPromosTitle: {
+    fontSize: 11,
+    color: '#6B7280',
+    marginBottom: 6,
+    fontWeight: FontWeight.medium,
+  },
+  quickPromosScroll: {
+    gap: 8,
+  },
+  quickPromoChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.md,
+  },
+  quickPromoChipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  quickPromoChipText: {
+    fontSize: 11,
+    color: Colors.primary,
+    fontWeight: FontWeight.bold,
+  },
+  quickPromoChipTextActive: {
+    color: '#ffffff',
   },
 });

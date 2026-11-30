@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { SafeScreen } from '../../components/SafeScreen';
 import { useFocusEffect } from '@react-navigation/native';
+import { BuyerSelectorModal } from '../../components/BuyerSelectorModal';
 import { Ionicons } from '@expo/vector-icons';import { categoryApi, productApi, brandApi } from '../../api/product';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
@@ -19,9 +20,10 @@ import { useGuide } from '../../guide/useGuide';
 
 export function CategoryListScreen({ navigation, route }: any) {
   const { agencyId, userRole } = useAuth();
-  const { addItem } = useCart();
+  const { addItem, totalItems } = useCart();
   const { selectedCustomer } = useBuyer();
   const { startGuide } = useGuide();
+  const [showBuyerModal, setShowBuyerModal] = useState(false);
 
   const fabRef = useGuideTarget('categoryFab');
   const searchBarRef = useGuideTarget('searchBar');
@@ -269,6 +271,11 @@ export function CategoryListScreen({ navigation, route }: any) {
         </View>
         <TouchableOpacity style={styles.cartHeaderBtn} onPress={() => navigation.navigate('MainTabs', { screen: 'Cart' })}>
           <Ionicons name="cart-outline" size={24} color={Colors.white} />
+          {totalItems > 0 ? (
+            <View style={styles.cartBadge}>
+              <Text style={styles.cartBadgeText}>{totalItems > 99 ? '99+' : totalItems}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
         {userRole === 'ROLE_AGENCY' && (
           <TouchableOpacity style={styles.guideBtn} onPress={() => startGuide('3')}>
@@ -276,6 +283,22 @@ export function CategoryListScreen({ navigation, route }: any) {
           </TouchableOpacity>
         )}
       </View>
+
+      {userRole === 'ROLE_AGENCY' ? (
+        <TouchableOpacity
+          style={styles.buyerBar}
+          onPress={() => setShowBuyerModal(true)}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="people" size={14} color={Colors.primary} />
+          <Text style={styles.buyerBarText} numberOfLines={1}>
+            {selectedCustomer
+              ? `Người mua: ${selectedCustomer.organizationName || selectedCustomer.receiverName || `KH-${selectedCustomer.id}`}`
+              : 'Đang xem giá: Khách lẻ / Đơn tự mua'}
+          </Text>
+          <Text style={styles.buyerBarChangeBtn}>Đổi</Text>
+        </TouchableOpacity>
+      ) : null}
 
       {categories.length === 0 ? (
         <View style={[styles.center, { flex: 1 }]}>
@@ -442,6 +465,11 @@ export function CategoryListScreen({ navigation, route }: any) {
           <Ionicons name="layers-outline" size={18} color={Colors.white} style={{ marginLeft: -6 }} />
         </TouchableOpacity>
       )}
+
+      <BuyerSelectorModal
+        visible={showBuyerModal}
+        onClose={() => setShowBuyerModal(false)}
+      />
     </SafeScreen>
   );
 }
@@ -458,6 +486,28 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.md,
     paddingBottom: Spacing.md,
     gap: Spacing.md,
+  },
+  buyerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: '#DBEAFE',
+    gap: 6,
+  },
+  buyerBarText: {
+    flex: 1,
+    fontSize: 12,
+    color: Colors.primary,
+    fontWeight: FontWeight.semibold,
+  },
+  buyerBarChangeBtn: {
+    fontSize: 12,
+    fontWeight: FontWeight.bold,
+    color: Colors.primary,
+    textDecorationLine: 'underline',
   },
   searchWrapper: {
     flex: 1,
@@ -476,7 +526,24 @@ const styles = StyleSheet.create({
     fontSize: FontSize.md,
     color: Colors.textPrimary,
   },
-  cartHeaderBtn: { padding: Spacing.xs },
+  cartHeaderBtn: { padding: Spacing.xs, position: 'relative' },
+  cartBadge: {
+    position: 'absolute',
+    top: 0,
+    right: -2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#EF4444',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 3,
+  },
+  cartBadgeText: {
+    color: '#ffffff',
+    fontSize: 9,
+    fontWeight: '700',
+  },
   guideBtn: { padding: Spacing.xs, marginLeft: 4 },
   splitBody: { flex: 1, flexDirection: 'row' },
   sidebar: {

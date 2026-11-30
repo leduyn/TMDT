@@ -41,6 +41,9 @@ public class ProductController {
     @Autowired
     private ProductImportService productImportService;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.product.service.FavoriteService favoriteService;
+
     @GetMapping
     public ResponseEntity<List<ProductDTO>> getAllProducts(
             @RequestParam(required = false) Long agencyId,
@@ -49,13 +52,14 @@ public class ProductController {
             Authentication authentication) {
         List<ProductDTO> result;
         if (categoryId != null) {
-            result = productService.getProductsByCategory(categoryId, agencyId, customerId);
+            result = productService.getProductsByCategory(categoryId, agencyId, customerId, authentication);
         } else {
-            result = productService.getAllProducts(agencyId, customerId);
+            result = productService.getAllProducts(agencyId, customerId, authentication);
         }
         if (!AgencyAccessUtils.canViewPrices(authentication)) {
             AgencyAccessUtils.maskProductPrices(result);
         }
+        favoriteService.markFavorites(result, authentication);
         return ResponseEntity.ok(result);
     }
 
@@ -66,12 +70,14 @@ public class ProductController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) Long brandId,
+            @RequestParam(required = false) String sortBy,
             Pageable pageable,
             Authentication authentication) {
-        Page<ProductDTO> result = productService.getPagedProducts(agencyId, customerId, search, categoryId, brandId, pageable);
+        Page<ProductDTO> result = productService.getPagedProducts(agencyId, customerId, search, categoryId, brandId, sortBy, pageable, authentication);
         if (!AgencyAccessUtils.canViewPrices(authentication)) {
             AgencyAccessUtils.maskProductPrices(result.getContent());
         }
+        favoriteService.markFavorites(result.getContent(), authentication);
         return ResponseEntity.ok(result);
     }
 
@@ -82,10 +88,11 @@ public class ProductController {
             @RequestParam(required = false) Long customerId,
             @RequestParam(defaultValue = "1") Integer quantity,
             Authentication authentication) {
-        ProductDTO result = productService.getProductById(id, agencyId, customerId, quantity);
+        ProductDTO result = productService.getProductById(id, agencyId, customerId, quantity, authentication);
         if (!AgencyAccessUtils.canViewPrices(authentication)) {
             AgencyAccessUtils.maskProductPrices(result);
         }
+        favoriteService.markFavorite(result, authentication);
         return ResponseEntity.ok(result);
     }
     
@@ -102,6 +109,15 @@ public class ProductController {
         return ResponseEntity.ok(productService.updateProduct(id, request));
     }
     
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
+    @PatchMapping("/{id}/commission-eligible")
+    public ResponseEntity<ProductDTO> updateCommissionEligible(
+            @PathVariable @NonNull Long id,
+            @RequestBody java.util.Map<String, Boolean> body) {
+        boolean eligible = body == null || !Boolean.FALSE.equals(body.get("commissionEligible"));
+        return ResponseEntity.ok(productService.updateCommissionEligible(id, eligible));
+    }
+
     @PreAuthorize("hasRole('COMPANY') or hasRole('AGENCY')")
     @DeleteMapping("/{id}")
     public ResponseEntity<?> deleteProduct(@PathVariable @NonNull Long id) {

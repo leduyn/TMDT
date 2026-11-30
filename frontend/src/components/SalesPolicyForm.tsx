@@ -2863,9 +2863,9 @@ export default function SalesPolicyForm({ initialId = null, defaultPolicyType }:
               background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(6px)'
             }} onClick={() => setBulkPickerOpen(false)}>
               <div style={{
-                background: '#0f172a', borderRadius: 18, border: '1px solid var(--border)',
+                background: 'var(--bg-card)', borderRadius: 18, border: '1px solid var(--border)',
                 width: 760, maxHeight: '86vh', display: 'flex', flexDirection: 'column',
-                boxShadow: '0 30px 60px -12px rgba(0,0,0,0.6)'
+                boxShadow: 'var(--card-shadow)'
               }} onClick={e => e.stopPropagation()}>
                 {/* Header */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 22px', borderBottom: '1px solid var(--border)', background: 'rgba(255,255,255,0.03)', borderRadius: '18px 18px 0 0' }}>
@@ -2998,9 +2998,9 @@ export default function SalesPolicyForm({ initialId = null, defaultPolicyType }:
             background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(6px)'
           }} onClick={() => { setImportModalOpen(false); setImportResult(null); }}>
             <div style={{
-              background: '#0f172a', borderRadius: 18, border: '1px solid var(--border)',
+              background: 'var(--bg-card)', borderRadius: 18, border: '1px solid var(--border)',
               width: 600, maxHeight: '82vh', display: 'flex', flexDirection: 'column',
-              boxShadow: '0 30px 60px -12px rgba(0,0,0,0.6)'
+              boxShadow: 'var(--card-shadow)'
             }} onClick={e => e.stopPropagation()}>
               {/* Header */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 22px', borderBottom: '1px solid var(--border)', background: 'rgba(255,255,255,0.03)', borderRadius: '18px 18px 0 0' }}>

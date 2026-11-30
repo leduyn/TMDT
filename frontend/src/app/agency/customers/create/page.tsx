@@ -15,6 +15,7 @@ export default function AgencyCreateCustomerPage() {
   const [formData, setFormData] = useState({
     organizationName: '',
     taxCode: '',
+    email: '',
     shippingAddress: '',
     billingAddress: '',
     receiverName: '',
@@ -69,6 +70,10 @@ export default function AgencyCreateCustomerPage() {
               <div>
                 <label style={{ display: 'block', marginBottom: 8, fontWeight: 500 }}>Mã số thuế</label>
                 <input type="text" className="input-field" value={formData.taxCode} onChange={e => setFormData({ ...formData, taxCode: e.target.value })} placeholder="Mã số thuế doanh nghiệp" />
+              </div>
+              <div style={{ gridColumn: 'span 2' }}>
+                <label style={{ display: 'block', marginBottom: 8, fontWeight: 500 }}>Email nhận hóa đơn điện tử / Liên hệ</label>
+                <input type="email" className="input-field" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} placeholder="ketoan@congty.com" />
               </div>
             </div>
 

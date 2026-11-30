@@ -124,6 +124,7 @@ public class CustomerService {
         if (request.getAgencyId() != null) customer.setAgencyId(request.getAgencyId());
         if (request.getOrganizationName() != null) customer.setOrganizationName(request.getOrganizationName());
         if (request.getTaxCode() != null) customer.setTaxCode(request.getTaxCode());
+        if (request.getEmail() != null) customer.setEmail(request.getEmail());
         if (request.getShippingAddress() != null) customer.setShippingAddress(request.getShippingAddress());
         if (request.getBillingAddress() != null) customer.setBillingAddress(request.getBillingAddress());
         if (request.getReceiverName() != null) customer.setReceiverName(request.getReceiverName());

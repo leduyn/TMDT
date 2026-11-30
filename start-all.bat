@@ -36,7 +36,7 @@ start "TMDT-Showroom" cmd /c "cd frontend-showroom && npm run dev"
 
 echo.
 echo [5/5] Starting Mobile App...
-start "TMDT-Mobile" cmd /c "cd mobile && npm start"
+start "TMDT-Mobile" cmd /c "cd mobile && npx expo start --clear --tunnel"
 
 echo.
 echo =======================================================

@@ -15,6 +15,8 @@ import com.anhtin.tmdt.backend.modules.credit.repository.DepositPaymentRepositor
 import com.anhtin.tmdt.backend.modules.order.entity.Order;
 import com.anhtin.tmdt.backend.modules.order.repository.OrderRepository;
 import com.anhtin.tmdt.backend.modules.agency.repository.AgencyCustomerAssignmentRepository;
+import com.anhtin.tmdt.backend.modules.credit.dto.CreditBreakdownDTO;
+import com.anhtin.tmdt.backend.modules.credit.entity.CreditPolicyConfig;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -41,8 +43,14 @@ public class CreditService {
     @Autowired
     private AgencyDebtService agencyDebtService;
 
-    @Value("${app.credit.overdue-interest-rate:0.0004}")
-    private double dailyInterestRate;
+    @Autowired
+    private CreditPolicyService creditPolicyService;
+
+    public double getDailyInterestRate() {
+        CreditPolicyConfig policy = creditPolicyService.getEffectivePolicy();
+        return policy != null && policy.getDailyOverdueInterestRate() != null
+                ? policy.getDailyOverdueInterestRate() : 0.0004;
+    }
 
     public List<com.anhtin.tmdt.backend.modules.credit.dto.AgencyCreditSummaryDTO> getAllAgencyCreditSummaries() {
         List<com.anhtin.tmdt.backend.modules.agency.entity.Agency> agencies = agencyRepository.findAll();
@@ -97,10 +105,164 @@ public class CreditService {
         agentCreditRepository.save(credit);
     }
 
+    public static final List<String> PENDING_ORDER_STATUSES = List.of(
+            "PENDING_CONFIRMATION", "PENDING_APPROVAL", "CONFIRMED", "PACKING",
+            "PROCESSING", "PENDING_PAYMENT", "PENDING", "NEW"
+    );
+
     public double calculateHMKD(Long agencyId) {
+        return calculateHMKD(agencyId, null);
+    }
+
+    public double calculateHMKD(Long agencyId, Long excludeOrderId) {
         AgentCredit credit = agentCreditRepository.findByAgencyId(agencyId)
                 .orElseThrow(() -> new RuntimeException("Credit account not found"));
-        return credit.getCreditLimit() - (credit.getTotalDebt() + credit.getGuaranteeDebt()) + credit.getVtcAvailable();
+        double pendingOrders = calculatePendingOrdersAmount(agencyId, excludeOrderId);
+        return credit.getCreditLimit() - (credit.getTotalDebt() + credit.getGuaranteeDebt()) + credit.getVtcAvailable() - pendingOrders;
+    }
+
+    public double calculatePendingOrdersAmount(Long agencyId, Long excludeOrderId) {
+        Double sum = orderRepository.sumPendingOrdersAmount(agencyId, PENDING_ORDER_STATUSES, excludeOrderId);
+        return sum != null ? sum : 0.0;
+    }
+
+    public double calculateTotalDepositedAmount(Long agencyId) {
+        double fromContracts = depositContractRepository.findByAgencyId(agencyId).stream()
+                .mapToDouble(c -> c.getPaidAmount() != null ? c.getPaidAmount() : 0.0)
+                .sum();
+
+        double fromLedger = creditLedgerRepository.findByAgencyId(agencyId).stream()
+                .filter(l -> l.getAmount() != null && l.getAmount() > 0)
+                .filter(l -> l.getReferenceId() != null &&
+                        (l.getReferenceId().contains("VTC_DEPOSIT") || l.getReferenceId().contains("GENERAL") || l.getReferenceId().contains("DEP-") || l.getReferenceId().contains("DEPOSIT_CONTRACT")))
+                .mapToDouble(CreditLedger::getAmount)
+                .sum();
+
+        AgentCredit credit = agentCreditRepository.findByAgencyId(agencyId).orElse(null);
+        double currentWallet = credit != null ? (credit.getVtcAvailable() + credit.getVtcHold()) : 0.0;
+
+        return Math.max(currentWallet, Math.max(fromContracts, fromLedger));
+    }
+
+    public CreditBreakdownDTO getCreditBreakdown(Long agencyId) {
+        com.anhtin.tmdt.backend.modules.agency.entity.Agency agency = agencyRepository.findById(agencyId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy đại lý #" + agencyId));
+        AgentCredit credit = agentCreditRepository.findByAgencyId(agencyId).orElse(null);
+        CreditPolicyConfig policy = creditPolicyService.getEffectivePolicy();
+
+        CreditBreakdownDTO dto = new CreditBreakdownDTO();
+        dto.setAgencyId(agencyId);
+        dto.setAgencyName(agency.getName());
+        dto.setAgencyCode(agency.getCode() != null ? agency.getCode() : "DL_" + agencyId);
+        dto.setAgencyType(agency.getType() != null ? agency.getType().name() : "RETAIL");
+
+        double creditLimit = credit != null && credit.getCreditLimit() != null ? credit.getCreditLimit() : 0.0;
+        double vtcAvailable = credit != null && credit.getVtcAvailable() != null ? credit.getVtcAvailable() : 0.0;
+        double vtcHold = credit != null && credit.getVtcHold() != null ? credit.getVtcHold() : 0.0;
+        double totalDebt = credit != null && credit.getTotalDebt() != null ? credit.getTotalDebt() : 0.0;
+        double guaranteeDebt = credit != null && credit.getGuaranteeDebt() != null ? credit.getGuaranteeDebt() : 0.0;
+
+        double totalDeposited = calculateTotalDepositedAmount(agencyId);
+        double pendingOrdersAmount = calculatePendingOrdersAmount(agencyId, null);
+        double hmkd = calculateHMKD(agencyId, null);
+
+        dto.setCreditLimit(creditLimit);
+        dto.setTotalDepositedAmount(totalDeposited);
+        dto.setVtcAvailable(vtcAvailable);
+        dto.setVtcHold(vtcHold);
+        dto.setTotalDebt(totalDebt);
+        dto.setGuaranteeDebt(guaranteeDebt);
+        dto.setPendingOrdersAmount(pendingOrdersAmount);
+        dto.setHmkd(hmkd);
+        dto.setGracePeriodDays(policy.getGracePeriodDays() != null ? policy.getGracePeriodDays() : 0);
+        dto.setDailyOverdueInterestRate(policy.getDailyOverdueInterestRate() != null ? policy.getDailyOverdueInterestRate() : 0.0004);
+
+        // Danh sách đơn hàng đang giữ hạn mức
+        List<Order> pendingOrders = orderRepository.findByAgencyIdOrderByOrderDateDesc(agencyId).stream()
+                .filter(o -> o.getStatus() != null && PENDING_ORDER_STATUSES.contains(o.getStatus().toUpperCase()))
+                .toList();
+        for (Order o : pendingOrders) {
+            dto.getPendingOrdersList().add(new CreditBreakdownDTO.PendingOrderInfo(
+                    o.getId(),
+                    o.getOrderCode(),
+                    o.getOrderDate(),
+                    o.getStatus(),
+                    o.getTotalAmount() != null ? o.getTotalAmount() : 0.0
+            ));
+        }
+
+        // Danh sách công nợ quá hạn và trong thời gian ân hạn
+        LocalDateTime now = LocalDateTime.now();
+        int graceDays = dto.getGracePeriodDays();
+        List<AgencyDebt> allDebts = agencyDebtRepository.findByAgencyIdOrderByRecordingDateDesc(agencyId);
+        double excessSum = 0.0;
+
+        for (AgencyDebt d : allDebts) {
+            double rem = d.getRemainingToCollect() != null ? d.getRemainingToCollect() : 0.0;
+            double paid = d.getPaidValue() != null ? d.getPaidValue() : 0.0;
+            double offset = d.getGuaranteeOffsetValue() != null ? d.getGuaranteeOffsetValue() : 0.0;
+
+            // Thu thập các khoản nợ đã thanh toán, cấn trừ hoặc dư có
+            if (rem <= 0 || paid > 0 || offset > 0 || d.getDebtType() == AgencyDebt.DebtType.PAYMENT || d.getDebtType() == AgencyDebt.DebtType.DEPOSIT) {
+                String typeStr = "ĐÃ_THANH_TOÁN";
+                if (offset > 0) {
+                    typeStr = "CẤN_TRỪ_TBL";
+                } else if (rem < 0 || d.getDebtType() == AgencyDebt.DebtType.PAYMENT || d.getDebtType() == AgencyDebt.DebtType.DEPOSIT) {
+                    typeStr = "DƯ_CÓ_NẠP_TIỀN";
+                }
+                Long ordId = d.getOrder() != null ? d.getOrder().getId() : null;
+                String ordCode = d.getOrder() != null ? d.getOrder().getOrderCode() : (ordId != null ? "DH_" + ordId : null);
+                dto.getSettledDebtsList().add(new CreditBreakdownDTO.SettledDebtInfo(
+                        d.getId(),
+                        d.getDebtCode(),
+                        ordId,
+                        ordCode,
+                        d.getJobCategory(),
+                        d.getValue() != null ? d.getValue() : 0.0,
+                        paid,
+                        offset,
+                        rem,
+                        d.getRecordingDate(),
+                        d.getPaymentDate(),
+                        typeStr
+                ));
+            }
+
+            if (d.getRemainingToCollect() != null && d.getRemainingToCollect() < 0) {
+                excessSum += Math.abs(d.getRemainingToCollect());
+            }
+            if (d.getRemainingToCollect() != null && d.getRemainingToCollect() > 0 && d.getDueDate() != null) {
+                if (d.getDueDate().isBefore(now)) {
+                    long daysOverdue = java.time.temporal.ChronoUnit.DAYS.between(d.getDueDate(), now);
+                    boolean inGracePeriod = d.getDueDate().plusDays(graceDays).isAfter(now);
+                    CreditBreakdownDTO.DebtItemInfo item = new CreditBreakdownDTO.DebtItemInfo(
+                            d.getId(),
+                            d.getDebtCode(),
+                            d.getJobCategory(),
+                            d.getRecordingDate(),
+                            d.getDueDate(),
+                            d.getRemainingToCollect(),
+                            daysOverdue,
+                            inGracePeriod
+                    );
+                    if (inGracePeriod) {
+                        dto.getGracePeriodDebtsList().add(item);
+                    } else {
+                        dto.getOverdueDebtsList().add(item);
+                    }
+                }
+            }
+        }
+        dto.setExcessPayments(excessSum);
+
+        // Tạo câu giải trình công thức toán học
+        String explanation = String.format(
+                "HMKD (%,.0fđ) = Hạn mức cấp (%,.0fđ) - [Dư nợ (%,.0fđ) + Nợ bảo lãnh (%,.0fđ)] + Ký quỹ khả dụng (%,.0fđ) + Dư có (%,.0fđ) - Đơn hàng đang giữ (%,.0fđ)",
+                hmkd, creditLimit, totalDebt, guaranteeDebt, vtcAvailable, excessSum, pendingOrdersAmount
+        );
+        dto.setFormulaExplanation(explanation);
+
+        return dto;
     }
 
     public boolean tryConsumeCredit(Long agencyId, Long orderId, Double amount) {

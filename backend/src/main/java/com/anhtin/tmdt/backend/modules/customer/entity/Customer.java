@@ -16,10 +16,15 @@ public class Customer {
     @Column(name = "user_id")
     private Long userId;
 
+    @Column(name = "customer_code", length = 50)
+    private String customerCode;
+
     private String organizationName;
 
     @Column(unique = true)
     private String taxCode;
+
+    private String email;
 
     private String shippingAddress;
     private String billingAddress;
@@ -39,6 +44,15 @@ public class Customer {
     @Column(nullable = false, columnDefinition = "varchar(20) default 'PENDING'")
     private CustomerStatus status = CustomerStatus.PENDING;
 
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) createdAt = LocalDateTime.now();
+        if (updatedAt == null) updatedAt = LocalDateTime.now();
+        if (customerCode == null || customerCode.trim().isEmpty()) {
+            customerCode = "NM_" + System.currentTimeMillis();
+        }
+    }
+
     @PreUpdate
     protected void onUpdate() {
         updatedAt = LocalDateTime.now();
@@ -48,6 +62,8 @@ public class Customer {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+    public String getCustomerCode() { return customerCode; }
+    public void setCustomerCode(String customerCode) { this.customerCode = customerCode; }
     public Long getAgencyId() { return agencyId; }
     public void setAgencyId(Long agencyId) { this.agencyId = agencyId; }
     public Long getUserId() { return userId; }
@@ -56,6 +72,8 @@ public class Customer {
     public void setOrganizationName(String organizationName) { this.organizationName = organizationName; }
     public String getTaxCode() { return taxCode; }
     public void setTaxCode(String taxCode) { this.taxCode = taxCode; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
     public String getShippingAddress() { return shippingAddress; }
     public void setShippingAddress(String shippingAddress) { this.shippingAddress = shippingAddress; }
     public String getBillingAddress() { return billingAddress; }

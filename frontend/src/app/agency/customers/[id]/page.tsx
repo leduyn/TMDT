@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { customerApi, CustomerDTO } from '@/lib/api';
+import { customerApi, CustomerDTO, favoriteApi, PrincipalFavoriteStatsDTO } from '@/lib/api';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import NotificationModal from '@/components/NotificationModal';
+import PrincipalFavoritesPanel from '@/components/favorites/PrincipalFavoritesPanel';
 
 export default function AgencyCustomerDetailPage() {
   const { id } = useParams();
@@ -14,6 +15,9 @@ export default function AgencyCustomerDetailPage() {
   const { user, isLoading: authLoading } = useAuth();
 
   const [customer, setCustomer] = useState<CustomerDTO | null>(null);
+  const [favoriteStats, setFavoriteStats] = useState<PrincipalFavoriteStatsDTO | null>(null);
+  const [loadingFavorites, setLoadingFavorites] = useState(true);
+  const [favoriteError, setFavoriteError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -35,7 +39,8 @@ export default function AgencyCustomerDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    customerApi.getById(Number(id))
+    const customerId = Number(id);
+    customerApi.getById(customerId)
       .then(data => {
         setCustomer(data);
       })
@@ -44,6 +49,16 @@ export default function AgencyCustomerDetailPage() {
         setError('Không thể tải thông tin người mua');
       })
       .finally(() => setLoading(false));
+
+    setLoadingFavorites(true);
+    setFavoriteError('');
+    favoriteApi.getCustomerStats(customerId)
+      .then(setFavoriteStats)
+      .catch(err => {
+        console.error(err);
+        setFavoriteError(err?.message || 'Không thể tải thống kê yêu thích');
+      })
+      .finally(() => setLoadingFavorites(false));
   }, [id]);
 
   if (authLoading || loading) return <div className="loading-spinner" />;
@@ -77,7 +92,10 @@ export default function AgencyCustomerDetailPage() {
               </div>
               <h3 style={{ margin: 0 }}>{customer.organizationName || '#' + customer.id}</h3>
               {customer.receiverName && <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 4 }}>Người nhận: {customer.receiverName}</p>}
-              {customer.receiverPhone && <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 16 }}>SĐT: {customer.receiverPhone}</p>}
+              {customer.receiverPhone && <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 4 }}>SĐT: {customer.receiverPhone}</p>}
+              <p style={{ color: customer.email ? 'var(--accent-light)' : 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 16 }}>
+                Email: {customer.email || 'Chưa cập nhật'}
+              </p>
             </div>
           </div>
 
@@ -92,6 +110,12 @@ export default function AgencyCustomerDetailPage() {
                 <div>
                   <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Mã số thuế</small>
                   <p style={{ fontSize: '1.1rem', fontWeight: 500 }}>{customer.taxCode || '---'}</p>
+                </div>
+                <div>
+                  <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Email nhận HĐĐT / Liên hệ</small>
+                  <p style={{ fontSize: '1.1rem', fontWeight: 600, color: customer.email ? 'var(--accent-light)' : 'inherit' }}>
+                    {customer.email || 'Chưa cập nhật'}
+                  </p>
                 </div>
                 <div>
                   <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Người nhận</small>
@@ -118,6 +142,15 @@ export default function AgencyCustomerDetailPage() {
               </div>
             </div>
           </div>
+        </div>
+
+        <div style={{ marginTop: 24 }}>
+          <PrincipalFavoritesPanel
+            stats={favoriteStats}
+            loading={loadingFavorites}
+            error={favoriteError}
+            title="Sản phẩm khách hàng yêu thích"
+          />
         </div>
       </Main>
     </>

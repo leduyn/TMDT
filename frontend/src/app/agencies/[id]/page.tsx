@@ -4,8 +4,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { agencyApi, AgencyDTO, AgencyApproveRequest, customerApi, CustomerDTO, orderApi, OrderDTO, creditApi, CreditDetail, priceListApi, PriceListDTO, priceUpdateVoucherApi, PriceUpdateVoucherDTO, customerPriceApi, AgencyProductPriceDTO, AgencyProductPriceHistoryDTO, PricePageResponse, categoryApi, CategoryDTO, productTypeApi, ProductTypeDTO, surveyApi, agencyStaffApi, AgencyStaffDTO, CreateAgencyStaffRequest, UpdateAgencyStaffRequest, transporterApi, AgencyTransporterUsageDTO } from '@/lib/api';
+import { agencyApi, AgencyDTO, AgencyApproveRequest, customerApi, CustomerDTO, orderApi, OrderDTO, creditApi, CreditDetail, priceListApi, PriceListDTO, priceUpdateVoucherApi, PriceUpdateVoucherDTO, customerPriceApi, AgencyProductPriceDTO, AgencyProductPriceHistoryDTO, PricePageResponse, categoryApi, CategoryDTO, productTypeApi, ProductTypeDTO, surveyApi, agencyStaffApi, AgencyStaffDTO, CreateAgencyStaffRequest, UpdateAgencyStaffRequest, transporterApi, AgencyTransporterUsageDTO, favoriteApi, PrincipalFavoriteStatsDTO } from '@/lib/api';
 import Link from 'next/link';
+import PrincipalFavoritesPanel from '@/components/favorites/PrincipalFavoritesPanel';
+import AgencyGuaranteeTab from './AgencyGuaranteeTab';
+import AgencyDebtTab from './AgencyDebtTab';
 
 // UI Components
 import PageHeader from '@/components/ui/PageHeader';
@@ -45,7 +48,10 @@ export default function AgencyDetailPage() {
   const [isLoadingPrices, setIsLoadingPrices] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingOrders, setIsLoadingOrders] = useState(true);
-  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'prices' | 'registration' | 'staff' | 'transporters'>('info');
+  const [favoriteStats, setFavoriteStats] = useState<PrincipalFavoriteStatsDTO | null>(null);
+  const [loadingFavorites, setLoadingFavorites] = useState(true);
+  const [favoriteError, setFavoriteError] = useState('');
+  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'prices' | 'registration' | 'staff' | 'transporters' | 'favorites' | 'guarantee' | 'debts'>('info');
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
   
   // States for Price Update History Modal
@@ -91,6 +97,19 @@ export default function AgencyDetailPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+
+  useEffect(() => {
+    if (!id) return;
+    setLoadingFavorites(true);
+    setFavoriteError('');
+    favoriteApi.getAgencyStats(Number(id))
+      .then(setFavoriteStats)
+      .catch(err => {
+        console.error('Error fetching agency favorite stats:', err);
+        setFavoriteError(err?.message || 'Không thể tải thống kê yêu thích');
+      })
+      .finally(() => setLoadingFavorites(false));
+  }, [id]);
 
   const renderSurveyAnswers = (answers: any[]) => {
     const grouped = answers.reduce((acc, ans) => {
@@ -519,7 +538,7 @@ export default function AgencyDetailPage() {
 
         <PageHeader 
           title={agency.name} 
-          subtitle={`Chi tiết thông tin khách hàng ID: ${agency.id}`}
+          subtitle={`Chi tiết thông tin khách hàng ID: ${agency.id}${agency.taxCode ? ` • MST: ${agency.taxCode}` : ''}${agency.email ? ` • Email: ${agency.email}` : ''}`}
           icon="Building2"
           actions={
             <div style={{ display: 'flex', gap: 12 }}>
@@ -626,6 +645,48 @@ export default function AgencyDetailPage() {
             }}>
               {agencyUsage?.transporters?.length || 0}
             </span>
+          </button>
+          <button 
+            onClick={() => setActiveTab('favorites')}
+            style={{ 
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'favorites' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'favorites' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, transition: 'all 0.3s ease',
+              display: 'flex', alignItems: 'center', gap: 8
+            }}
+          >
+            Yêu thích
+            <span style={{ 
+              fontSize: '0.75rem', padding: '2px 8px', borderRadius: 8,
+              background: activeTab === 'favorites' ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.05)'
+            }}>
+              {favoriteStats?.totalFavorites ?? 0}
+            </span>
+          </button>
+          <button 
+            onClick={() => setActiveTab('guarantee')}
+            style={{ 
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'guarantee' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'guarantee' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, transition: 'all 0.3s ease',
+              display: 'flex', alignItems: 'center', gap: 8
+            }}
+          >
+            <ShieldCheck size={16} /> Tiền bảo lãnh
+          </button>
+          <button 
+            onClick={() => setActiveTab('debts')}
+            style={{ 
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'debts' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'debts' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, transition: 'all 0.3s ease',
+              display: 'flex', alignItems: 'center', gap: 8
+            }}
+          >
+            <CreditCard size={16} /> Quản lý công nợ
           </button>
         </div>
 
@@ -878,6 +939,7 @@ export default function AgencyDetailPage() {
                 </h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                   <InfoItem icon={<Phone size={16} />} label="Số điện thoại" value={agency.phone || 'N/A'} />
+                  <InfoItem icon={<Mail size={16} />} label="Email liên hệ / HĐĐT" value={agency.email || 'Chưa cập nhật'} />
                   <InfoItem icon={<UserIcon size={16} />} label="Mã đại lý" value={agency.code || 'N/A'} />
                   <InfoItem icon={<UserIcon size={16} />} label="Người đại diện" value={agency.representativeName || 'N/A'} />
                   <InfoItem icon={<MapPin size={16} />} label="Địa chỉ giao hàng" value={agency.shippingAddress || 'N/A'} />
@@ -903,45 +965,79 @@ export default function AgencyDetailPage() {
                 </div>
               </GlassCard>
 
-              {/* Thông tin Tín dụng */}
+              {/* Thông tin Tín dụng & Tiền bảo lãnh (V9) */}
               {credit && (
                 <GlassCard style={{ padding: 24, border: '1px solid rgba(56, 189, 248, 0.3)', background: 'rgba(56, 189, 248, 0.02)' }}>
-                  <h3 style={{ margin: '0 0 20px 0', display: 'flex', alignItems: 'center', gap: 10, color: '#38bdf8' }}>
-                    <CreditCard size={20} /> Quản lý Công nợ & Tín dụng
-                  </h3>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                    <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10, color: '#38bdf8' }}>
+                      <CreditCard size={20} /> Công nợ & Bảo lãnh
+                    </h3>
+                    <Badge
+                      label={agency.type === 'WHOLESALE' ? 'Khách bán Sỉ' : 'Khách bán Lẻ'}
+                      type={agency.type === 'WHOLESALE' ? 'info' : 'warning'}
+                    />
+                  </div>
+
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                     <div>
-                      <small style={{ color: 'var(--text-muted)' }}>Hạn mức khả dụng</small>
-                      <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#38bdf8' }}>{credit.hmkd.toLocaleString('vi-VN')}đ</div>
+                      <small style={{ color: 'var(--text-muted)' }}>Hạn mức khả dụng (HMKD)</small>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#38bdf8' }}>
+                        {credit.hmkd.toLocaleString('vi-VN')}đ
+                      </div>
                     </div>
                     <div>
-                      <small style={{ color: 'var(--text-muted)' }}>Hạn mức tín dụng</small>
-                      <div style={{ fontSize: '1rem', fontWeight: 600 }}>{credit.creditLimit.toLocaleString('vi-VN')}đ</div>
+                      <small style={{ color: 'var(--text-muted)' }}>Hạn mức nợ (HMN)</small>
+                      <div style={{ fontSize: '1.05rem', fontWeight: 600 }}>
+                        {credit.creditLimit.toLocaleString('vi-VN')}đ
+                      </div>
                     </div>
                     <div>
-                      <small style={{ color: 'var(--text-muted)' }}>Dư nợ (Khách hàng)</small>
-                      <div style={{ fontSize: '1rem', fontWeight: 600, color: credit.totalDebt > 0 ? '#ef4444' : 'var(--text-primary)' }}>
+                      <small style={{ color: 'var(--text-muted)' }}>Kỳ hạn nợ (KHN)</small>
+                      <div style={{ fontSize: '1.05rem', fontWeight: 600 }}>
+                        {credit.debtTermDays || 0} ngày
+                      </div>
+                    </div>
+                    <div>
+                      <small style={{ color: 'var(--text-muted)' }}>Dư nợ hiện tại</small>
+                      <div style={{ fontSize: '1.05rem', fontWeight: 600, color: credit.totalDebt > 0 ? '#ef4444' : '#34d399' }}>
                         {credit.totalDebt.toLocaleString('vi-VN')}đ
                       </div>
                     </div>
-                    <div>
+
+                    {/* Tiền bảo lãnh (Làm mờ nếu là Khách bán Lẻ) */}
+                    <div style={{ opacity: agency.type === 'RETAIL' ? 0.45 : 1 }}>
+                      <small style={{ color: 'var(--text-muted)' }}>
+                        Số dư TBL (hiện có) {agency.type === 'RETAIL' && '(Không áp dụng)'}
+                      </small>
+                      <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#34d399' }}>
+                        {(credit.vtcAvailable || 0).toLocaleString('vi-VN')}đ
+                      </div>
+                    </div>
+                    <div style={{ opacity: agency.type === 'RETAIL' ? 0.45 : 1 }}>
                       <small style={{ color: 'var(--text-muted)' }}>Nợ bảo lãnh (Người mua)</small>
-                      <div style={{ fontSize: '1rem', fontWeight: 600, color: credit.guaranteeDebt > 0 ? '#f43f5e' : 'var(--text-primary)' }}>
-                        {credit.guaranteeDebt.toLocaleString('vi-VN')}đ
+                      <div style={{ fontSize: '1.05rem', fontWeight: 600, color: credit.guaranteeDebt > 0 ? '#f43f5e' : 'var(--text-primary)' }}>
+                        {(credit.guaranteeDebt || 0).toLocaleString('vi-VN')}đ
                       </div>
                     </div>
-                    <div>
-                      <small style={{ color: 'var(--text-muted)' }}>Ký quỹ khả dụng</small>
-                      <div style={{ fontSize: '1rem', fontWeight: 600, color: '#f59e0b' }}>
-                        {credit.vtcAvailable.toLocaleString('vi-VN')}đ
-                      </div>
-                    </div>
-                    <div>
-                      <small style={{ color: 'var(--text-muted)' }}>Ký quỹ tạm giữ</small>
-                      <div style={{ fontSize: '1rem', fontWeight: 600, color: '#a78bfa' }}>
-                        {credit.vtcHold.toLocaleString('vi-VN')}đ
-                      </div>
-                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 10, marginTop: 20, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      style={{ flex: 1, padding: '6px 10px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                      onClick={() => setActiveTab('guarantee')}
+                    >
+                      <ShieldCheck size={14} /> Xem Tiền bảo lãnh
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      style={{ flex: 1, padding: '6px 10px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                      onClick={() => setActiveTab('debts')}
+                    >
+                      <CreditCard size={14} /> Xem Chi tiết Công nợ
+                    </button>
                   </div>
                 </GlassCard>
               )}
@@ -1320,6 +1416,32 @@ export default function AgencyDetailPage() {
               )}
             </GlassCard>
           </div>
+        ) : activeTab === 'favorites' ? (
+          <div style={{ padding: '0 24px' }}>
+            <PrincipalFavoritesPanel
+              stats={favoriteStats}
+              loading={loadingFavorites}
+              error={favoriteError}
+              showActorColumn
+              title="Thống kê yêu thích của đại lý & nhân viên"
+            />
+          </div>
+        ) : activeTab === 'guarantee' ? (
+          <div style={{ padding: '0 24px' }}>
+            <AgencyGuaranteeTab
+              agencyId={Number(id)}
+              agencyType={agency?.type || 'WHOLESALE'}
+            />
+          </div>
+        ) : activeTab === 'debts' ? (
+          <div style={{ padding: '0 24px' }}>
+            <AgencyDebtTab
+              agencyId={Number(id)}
+              agencyName={agency?.name || ''}
+              agencyType={agency?.type || 'WHOLESALE'}
+              customers={customers}
+            />
+          </div>
         ) : (
           <div style={{ padding: '0 24px' }}>
             <GlassCard style={{ padding: 32 }}>
@@ -1432,7 +1554,7 @@ export default function AgencyDetailPage() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                   {priceHistory.map((hist) => (
                     <div key={hist.id} style={{
-                      background: 'rgba(255, 255, 255, 0.02)',
+                      background: 'var(--bg-card)',
                       border: '1px solid var(--border-light)',
                       borderRadius: 16, padding: 20
                     }}>
@@ -1449,14 +1571,14 @@ export default function AgencyDetailPage() {
                             Nguồn: {hist.sourcePriceListName || 'N/A'} {hist.changedByUsername ? `(Bởi: ${hist.changedByUsername})` : ''}
                           </p>
                         </div>
-                        <span style={{ fontSize: '0.8rem', color: '#38bdf8', fontWeight: 500 }}>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--accent)', fontWeight: 500 }}>
                           {hist.changedAt ? new Date(hist.changedAt).toLocaleString('vi-VN') : ''}
                         </span>
                       </div>
 
                       <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: 12 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                          <div style={{ flex: 1, textAlign: 'center', padding: '8px', background: 'rgba(255,255,255,0.05)', borderRadius: 8 }}>
+                          <div style={{ flex: 1, textAlign: 'center', padding: '8px', background: 'var(--bg-card-hover)', borderRadius: 8 }}>
                             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>Giá cũ</div>
                             <div style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{hist.oldPrice != null ? hist.oldPrice.toLocaleString('vi-VN') + 'đ' : 'N/A'}</div>
                           </div>

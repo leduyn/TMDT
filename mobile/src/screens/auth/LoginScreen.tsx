@@ -204,7 +204,7 @@ export function LoginScreen({ navigation }: any) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.primary },
-  gradientBg: { ...StyleSheet.absoluteFillObject },
+  gradientBg: { ...StyleSheet.absoluteFill },
   circle: { position: 'absolute', borderRadius: 9999, backgroundColor: 'rgba(255,255,255,0.06)' },
   circle1: { width: 300, height: 300, top: -80, right: -60 },
   circle2: { width: 200, height: 200, bottom: 100, left: -80 },

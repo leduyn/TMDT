@@ -6,6 +6,7 @@ export interface CustomerDTO {
   userId?: number;
   organizationName?: string;
   taxCode?: string;
+  email?: string;
   shippingAddress?: string;
   billingAddress?: string;
   receiverName?: string;
@@ -21,6 +22,7 @@ export interface CustomerRequest {
   agencyId?: number;
   organizationName?: string;
   taxCode?: string;
+  email?: string;
   shippingAddress?: string;
   billingAddress?: string;
   receiverName?: string;

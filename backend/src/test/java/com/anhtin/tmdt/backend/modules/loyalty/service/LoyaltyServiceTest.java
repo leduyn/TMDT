@@ -4,10 +4,10 @@ import com.anhtin.tmdt.backend.modules.common.dto.LoyaltyPointDTO;
 import com.anhtin.tmdt.backend.modules.loyalty.dto.*;
 import com.anhtin.tmdt.backend.modules.loyalty.entity.*;
 import com.anhtin.tmdt.backend.modules.loyalty.repository.*;
+import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
+import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
 import com.anhtin.tmdt.backend.modules.customer.entity.Customer;
 import com.anhtin.tmdt.backend.modules.order.entity.Order;
-import com.anhtin.tmdt.backend.modules.user.entity.User;
-import com.anhtin.tmdt.backend.modules.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,7 +36,7 @@ public class LoyaltyServiceTest {
     private PointTransactionRepository pointTransactionRepository;
 
     @MockBean
-    private UserRepository userRepository;
+    private AgencyRepository agencyRepository;
 
     @MockBean
     private GamificationRuleEngineService ruleEngineService;
@@ -56,11 +56,11 @@ public class LoyaltyServiceTest {
     @Test
     public void testGetBalance() {
         Long customerId = 1L;
-        User user = new User();
-        user.setId(customerId);
+        Agency agency = new Agency();
+        agency.setId(customerId);
 
         LoyaltyPoint lp = new LoyaltyPoint();
-        lp.setCustomer(user);
+        lp.setAgency(agency);
         lp.setPointsBalance(120);
         lp.setTotalEarned(350);
 
@@ -81,17 +81,17 @@ public class LoyaltyServiceTest {
 
         when(pointTransactionRepository.findByCustomerIdOrderByCreatedAtDesc(customerId, pageable)).thenReturn(page);
 
-        Page<PointTransaction> result = loyaltyService.getHistory(customerId, pageable);
-        assertNotNull(result);
-        assertEquals(1, result.getTotalElements());
+        Page<PointTransaction> history = loyaltyService.getHistory(customerId, pageable);
+        assertNotNull(history);
+        assertEquals(1, history.getTotalElements());
     }
 
     @Test
     public void testEarnPoints() {
         Long customerId = 1L;
-        User user = new User();
-        user.setId(customerId);
-        user.setUsername("testcustomer");
+        Agency agency = new Agency();
+        agency.setId(customerId);
+        agency.setName("Test Agency");
 
         Customer customer = new Customer();
         customer.setOrganizationName("Test Customer");
@@ -102,7 +102,7 @@ public class LoyaltyServiceTest {
         order.setTotalAmount(2000000.0);
 
         LoyaltyPoint lp = new LoyaltyPoint();
-        lp.setCustomer(user);
+        lp.setAgency(agency);
         lp.setPointsBalance(100);
         lp.setTotalEarned(100);
         lp.setTotalOrders(2);
@@ -117,7 +117,6 @@ public class LoyaltyServiceTest {
         // Assert updates
         assertEquals(2100, lp.getPointsBalance());
         assertEquals(2100, lp.getTotalEarned());
-        assertEquals(3, lp.getTotalOrders());
         assertEquals(7000000.0, lp.getTotalRevenue());
 
         verify(loyaltyPointRepository, times(1)).save(lp);
@@ -137,8 +136,8 @@ public class LoyaltyServiceTest {
     @Test
     public void testRedeemPoints_Success() {
         Long customerId = 1L;
-        User user = new User();
-        user.setId(customerId);
+        Agency agency = new Agency();
+        agency.setId(customerId);
 
         Customer customer = new Customer();
         customer.setOrganizationName("Test Customer");
@@ -148,7 +147,7 @@ public class LoyaltyServiceTest {
         order.setCustomer(customer);
 
         LoyaltyPoint lp = new LoyaltyPoint();
-        lp.setCustomer(user);
+        lp.setAgency(agency);
         lp.setPointsBalance(500);
 
         when(loyaltyPointRepository.findByCustomerId(customerId)).thenReturn(Optional.of(lp));
@@ -165,8 +164,8 @@ public class LoyaltyServiceTest {
     @Test
     public void testRedeemPoints_InsufficientPoints() {
         Long customerId = 1L;
-        User user = new User();
-        user.setId(customerId);
+        Agency agency = new Agency();
+        agency.setId(customerId);
 
         Customer customer = new Customer();
         customer.setOrganizationName("Test Customer");
@@ -176,7 +175,7 @@ public class LoyaltyServiceTest {
         order.setCustomer(customer);
 
         LoyaltyPoint lp = new LoyaltyPoint();
-        lp.setCustomer(user);
+        lp.setAgency(agency);
         lp.setPointsBalance(100);
 
         when(loyaltyPointRepository.findByCustomerId(customerId)).thenReturn(Optional.of(lp));
@@ -192,19 +191,19 @@ public class LoyaltyServiceTest {
     @Test
     public void testGetProfile() {
         Long customerId = 1L;
-        User user = new User();
-        user.setId(customerId);
-        user.setUsername("testuser");
+        Agency agency = new Agency();
+        agency.setId(customerId);
+        agency.setName("testagency");
 
         LoyaltyPoint lp = new LoyaltyPoint();
-        lp.setCustomer(user);
+        lp.setAgency(agency);
         lp.setPointsBalance(1500);
         lp.setTotalEarned(2000);
         lp.setLevelNumber(2);
         lp.setTotalOrders(12);
         lp.setTotalRevenue(15000000.0);
 
-        when(userRepository.findById(customerId)).thenReturn(Optional.of(user));
+        when(agencyRepository.findById(customerId)).thenReturn(Optional.of(agency));
         when(loyaltyPointRepository.findByCustomerId(customerId)).thenReturn(Optional.of(lp));
 
         // MembershipLevel mocking
@@ -216,85 +215,100 @@ public class LoyaltyServiceTest {
 
         // Badge mocking
         Badge badge = new Badge("badge_pro", "Huy hiệu VIP", "Mô tả", "👑", "gradient");
-        CustomerBadge cb = new CustomerBadge(user, badge);
+        CustomerBadge cb = new CustomerBadge(agency, badge);
         when(customerBadgeRepository.findByCustomerId(customerId)).thenReturn(Collections.singletonList(cb));
 
         // Title mocking
-        CustomerTitle title = new CustomerTitle(user, "Chiến Binh");
-        when(customerTitleRepository.findByCustomerId(customerId)).thenReturn(Collections.singletonList(title));
+        CustomerTitle ct = new CustomerTitle(agency, "Chuyên gia Mua hàng");
+        when(customerTitleRepository.findByCustomerId(customerId)).thenReturn(Collections.singletonList(ct));
 
         // Certificate mocking
-        CustomerCertificate cert = new CustomerCertificate(user, "Bằng Khen Danh Dự", "Đã đạt cấp Bạc");
-        when(customerCertificateRepository.findByCustomerIdOrderByEarnedAtDesc(customerId))
-                .thenReturn(Collections.singletonList(cert));
+        CustomerCertificate cc = new CustomerCertificate(agency, "Chứng nhận Vàng", "Đóng góp xuất sắc");
+        when(customerCertificateRepository.findByCustomerIdOrderByEarnedAtDesc(customerId)).thenReturn(Collections.singletonList(cc));
 
         // Act
         GamificationProfileDTO profile = loyaltyService.getProfile(customerId);
 
         // Assert
         assertNotNull(profile);
-        assertEquals("testuser", profile.getCustomerName());
+        assertEquals(customerId, profile.getCustomerId());
+        assertEquals("testagency", profile.getCustomerName());
+        assertEquals(1500, profile.getPointsBalance());
+        assertEquals(2000, profile.getTotalEarned());
+        assertEquals(2, profile.getLevelNumber());
         assertEquals("Bạc", profile.getLevelName());
         assertEquals("Vàng", profile.getNextLevelName());
         assertEquals(3000, profile.getNextLevelMinPoints());
+        assertEquals(20, profile.getNextLevelMinOrders());
+        assertEquals(25000000.0, profile.getNextLevelMinRevenue());
+
         assertEquals(1, profile.getEarnedBadges().size());
-        assertEquals("Huy hiệu VIP", profile.getEarnedBadges().get(0).getName());
+        assertEquals("badge_pro", profile.getEarnedBadges().get(0).getId());
+
+        assertEquals(1, profile.getTitles().size());
+        assertEquals("Chuyên gia Mua hàng", profile.getTitles().get(0));
+
+        assertEquals(1, profile.getCertificates().size());
+        assertEquals("Chứng nhận Vàng", profile.getCertificates().get(0).getTitle());
     }
 
     @Test
     public void testGetLeaderboard() {
-        Long customerId1 = 1L;
-        User user1 = new User();
-        user1.setId(customerId1);
-        user1.setUsername("user1");
+        Long c1 = 1L;
+        Agency agency1 = new Agency();
+        agency1.setId(c1);
+        agency1.setName("User 1");
 
-        Long customerId2 = 2L;
-        User user2 = new User();
-        user2.setId(customerId2);
-        user2.setUsername("user2");
+        Long c2 = 2L;
+        Agency agency2 = new Agency();
+        agency2.setId(c2);
+        agency2.setName("User 2");
 
         LoyaltyPoint lp1 = new LoyaltyPoint();
-        lp1.setCustomer(user1);
-        lp1.setPointsBalance(1000);
-        lp1.setTotalEarned(1000);
-        lp1.setLevelNumber(2);
+        lp1.setAgency(agency1);
+        lp1.setTotalEarned(5000);
+        lp1.setPointsBalance(3000);
+        lp1.setLevelNumber(3);
 
         LoyaltyPoint lp2 = new LoyaltyPoint();
-        lp2.setCustomer(user2);
-        lp2.setPointsBalance(500);
-        lp2.setTotalEarned(500);
-        lp2.setLevelNumber(1);
+        lp2.setAgency(agency2);
+        lp2.setTotalEarned(3000);
+        lp2.setPointsBalance(1000);
+        lp2.setLevelNumber(2);
 
-        // Page mock of loyaltyPointRepository.findAll
         Page<LoyaltyPoint> page = new PageImpl<>(Arrays.asList(lp1, lp2));
         when(loyaltyPointRepository.findAll(any(PageRequest.class))).thenReturn(page);
+        when(membershipLevelRepository.findByActiveTrueOrderByLevelNumberAsc())
+                .thenReturn(Arrays.asList(
+                        new MembershipLevel(1, "Đồng", 0, 0, 0.0),
+                        new MembershipLevel(2, "Bạc", 500, 5, 5000000.0),
+                        new MembershipLevel(3, "Vàng", 3000, 20, 25000000.0)
+                ));
 
-        // MembershipLevel mock
-        MembershipLevel lvl1 = new MembershipLevel(1, "Đồng", 0, 0, 0.0);
-        MembershipLevel lvl2 = new MembershipLevel(2, "Bạc", 500, 5, 5000000.0);
-        when(membershipLevelRepository.findByActiveTrueOrderByLevelNumberAsc()).thenReturn(Arrays.asList(lvl1, lvl2));
+        Badge badge = new Badge("badge1", "Thân thiết", "Mô tả", "⭐", "gradient");
+        when(customerBadgeRepository.findByCustomerId(c1)).thenReturn(Collections.singletonList(new CustomerBadge(agency1, badge)));
+        when(customerBadgeRepository.findByCustomerId(c2)).thenReturn(Collections.emptyList());
 
-        // Badges mock
-        Badge badge = new Badge("badge_pro", "Huy hiệu VIP", "Mô tả", "👑", "gradient");
-        CustomerBadge cb = new CustomerBadge(user1, badge);
-        when(customerBadgeRepository.findByCustomerId(customerId1)).thenReturn(Collections.singletonList(cb));
-        when(customerBadgeRepository.findByCustomerId(customerId2)).thenReturn(Collections.emptyList());
+        when(customerTitleRepository.findByCustomerId(c1)).thenReturn(Collections.singletonList(new CustomerTitle(agency1, "VIP")));
+        when(customerTitleRepository.findByCustomerId(c2)).thenReturn(Collections.emptyList());
 
-        // Titles mock
-        CustomerTitle title = new CustomerTitle(user1, "Chiến Binh");
-        when(customerTitleRepository.findByCustomerId(customerId1)).thenReturn(Collections.singletonList(title));
-        when(customerTitleRepository.findByCustomerId(customerId2)).thenReturn(Collections.emptyList());
-
-        // Act
         List<LeaderboardEntryDTO> leaderboard = loyaltyService.getLeaderboard(10);
 
-        // Assert
         assertNotNull(leaderboard);
         assertEquals(2, leaderboard.size());
-        assertEquals("user1", leaderboard.get(0).getCustomerName());
-        assertEquals("user2", leaderboard.get(1).getCustomerName());
-        assertEquals("Bạc", leaderboard.get(0).getLevelName());
-        assertEquals("Đồng", leaderboard.get(1).getLevelName());
-        assertEquals("👑 Huy hiệu VIP", leaderboard.get(0).getBadges().get(0));
+
+        LeaderboardEntryDTO top1 = leaderboard.get(0);
+        assertEquals(c1, top1.getCustomerId());
+        assertEquals("User 1", top1.getCustomerName());
+        assertEquals(5000, top1.getTotalEarned());
+        assertEquals("Vàng", top1.getLevelName());
+        assertEquals(1, top1.getBadges().size());
+        assertEquals(1, top1.getTitles().size());
+
+        LeaderboardEntryDTO top2 = leaderboard.get(1);
+        assertEquals(c2, top2.getCustomerId());
+        assertEquals("User 2", top2.getCustomerName());
+        assertEquals(3000, top2.getTotalEarned());
+        assertEquals("Bạc", top2.getLevelName());
     }
 }

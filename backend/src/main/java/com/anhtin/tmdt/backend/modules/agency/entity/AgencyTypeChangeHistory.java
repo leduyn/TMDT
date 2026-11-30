@@ -36,6 +36,36 @@ public class AgencyTypeChangeHistory {
     @Column(name = "terms_version")
     private Integer termsVersion;
 
+    @Column(name = "status", length = 20)
+    private String status;
+
+    @Column(name = "direction", length = 20)
+    private String direction;
+
+    @Column(name = "request_reason", columnDefinition = "text")
+    private String requestReason;
+
+    @Column(name = "reject_reason", columnDefinition = "text")
+    private String rejectReason;
+
+    @Column(name = "requested_by_name", length = 100)
+    private String requestedByName;
+
+    @Column(name = "reviewed_by")
+    private Long reviewedBy;
+
+    @Column(name = "reviewed_by_name", length = 100)
+    private String reviewedByName;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
+
+    @Column(name = "debt_snapshot")
+    private Double debtSnapshot;
+
+    @Column(name = "guarantee_snapshot")
+    private Double guaranteeSnapshot;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -55,6 +85,26 @@ public class AgencyTypeChangeHistory {
     public void setReason(String reason) { this.reason = reason; }
     public Integer getTermsVersion() { return termsVersion; }
     public void setTermsVersion(Integer termsVersion) { this.termsVersion = termsVersion; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public String getDirection() { return direction; }
+    public void setDirection(String direction) { this.direction = direction; }
+    public String getRequestReason() { return requestReason; }
+    public void setRequestReason(String requestReason) { this.requestReason = requestReason; }
+    public String getRejectReason() { return rejectReason; }
+    public void setRejectReason(String rejectReason) { this.rejectReason = rejectReason; }
+    public String getRequestedByName() { return requestedByName; }
+    public void setRequestedByName(String requestedByName) { this.requestedByName = requestedByName; }
+    public Long getReviewedBy() { return reviewedBy; }
+    public void setReviewedBy(Long reviewedBy) { this.reviewedBy = reviewedBy; }
+    public String getReviewedByName() { return reviewedByName; }
+    public void setReviewedByName(String reviewedByName) { this.reviewedByName = reviewedByName; }
+    public LocalDateTime getReviewedAt() { return reviewedAt; }
+    public void setReviewedAt(LocalDateTime reviewedAt) { this.reviewedAt = reviewedAt; }
+    public Double getDebtSnapshot() { return debtSnapshot; }
+    public void setDebtSnapshot(Double debtSnapshot) { this.debtSnapshot = debtSnapshot; }
+    public Double getGuaranteeSnapshot() { return guaranteeSnapshot; }
+    public void setGuaranteeSnapshot(Double guaranteeSnapshot) { this.guaranteeSnapshot = guaranteeSnapshot; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

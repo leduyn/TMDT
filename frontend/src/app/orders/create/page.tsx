@@ -51,7 +51,8 @@ export default function CreateOrderPage() {
     receiverPhone: '',
     invoiceName: '',
     invoiceTaxCode: '',
-    invoiceAddress: ''
+    invoiceAddress: '',
+    invoiceEmail: ''
   });
 
   // Search and Filter States for UX enhancement with large datasets
@@ -239,8 +240,18 @@ export default function CreateOrderPage() {
 
       if (selectedCustomer) {
         orderData.customerId = selectedCustomer.id;
+        orderData.invoiceName = selectedCustomer.organizationName || selectedCustomer.receiverName;
+        orderData.invoiceTaxCode = selectedCustomer.taxCode;
+        orderData.invoiceAddress = selectedCustomer.billingAddress || selectedCustomer.shippingAddress;
+        orderData.invoiceEmail = selectedCustomer.email;
+        orderData.buyerEmail = selectedCustomer.email;
       } else if (newCustomerInfo.name) {
         orderData.newCustomerInfo = newCustomerInfo;
+        orderData.invoiceName = newCustomerInfo.invoiceName;
+        orderData.invoiceTaxCode = newCustomerInfo.invoiceTaxCode;
+        orderData.invoiceAddress = newCustomerInfo.invoiceAddress;
+        orderData.invoiceEmail = newCustomerInfo.invoiceEmail;
+        orderData.buyerEmail = newCustomerInfo.invoiceEmail;
       }
 
       if (user?.roles.includes('ROLE_AGENCY')) {
@@ -295,7 +306,7 @@ export default function CreateOrderPage() {
       </div>
 
       {selectedAgency && (
-        <GlassCard style={{ padding: '16px 20px', marginBottom: 24, background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+        <GlassCard style={{ padding: '16px 20px', marginBottom: 24 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
             <div style={{ borderRight: '1px solid var(--border)', paddingRight: 24 }}>
               <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600 }}>Khách hàng</div>
@@ -482,7 +493,7 @@ export default function CreateOrderPage() {
                       <Search size={14} /> Kiểm tra khách hàng
                     </button>
                     <button
-                      onClick={() => { setCustomerStep('create'); setNewCustomerInfo({ name: '', phone: '', shippingAddress: '', receiverName: '', receiverPhone: '', invoiceName: '', invoiceTaxCode: '', invoiceAddress: '' }); }}
+                      onClick={() => { setCustomerStep('create'); setNewCustomerInfo({ name: '', phone: '', shippingAddress: '', receiverName: '', receiverPhone: '', invoiceName: '', invoiceTaxCode: '', invoiceAddress: '', invoiceEmail: '' }); }}
                       className="btn-outline"
                       style={{ padding: '6px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, borderRadius: 8 }}
                     >
@@ -653,7 +664,8 @@ export default function CreateOrderPage() {
                           receiverPhone: checkPhone,
                           invoiceName: '',
                           invoiceTaxCode: checkTaxCode,
-                          invoiceAddress: ''
+                          invoiceAddress: '',
+                          invoiceEmail: ''
                         });
                         setCustomerStep('create');
                       }}
@@ -699,6 +711,10 @@ export default function CreateOrderPage() {
                   <div>
                     <label className="form-label">Mã số thuế</label>
                     <input type="text" className="form-input" value={newCustomerInfo.invoiceTaxCode} onChange={e => setNewCustomerInfo({ ...newCustomerInfo, invoiceTaxCode: e.target.value })} />
+                  </div>
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <label className="form-label">Email nhận hóa đơn điện tử (E-Invoice)</label>
+                    <input type="email" className="form-input" placeholder="ketoan@congty.com" value={newCustomerInfo.invoiceEmail} onChange={e => setNewCustomerInfo({ ...newCustomerInfo, invoiceEmail: e.target.value })} />
                   </div>
                   <div style={{ gridColumn: '1 / -1' }}>
                     <label className="form-label">Địa chỉ xuất hóa đơn</label>
@@ -791,9 +807,9 @@ export default function CreateOrderPage() {
                           </div>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <button onClick={() => updateCartQuantity(item.productId, item.quantity - 1)} style={{ width: 28, height: 28, background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)', cursor: 'pointer' }}>-</button>
+                          <button onClick={() => updateCartQuantity(item.productId, item.quantity - 1)} style={{ width: 28, height: 28, background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)', cursor: 'pointer' }}>-</button>
                           <span style={{ minWidth: 24, textAlign: 'center', fontSize: 13 }}>{item.quantity}</span>
-                          <button onClick={() => updateCartQuantity(item.productId, item.quantity + 1)} style={{ width: 28, height: 28, background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)', cursor: 'pointer' }}>+</button>
+                          <button onClick={() => updateCartQuantity(item.productId, item.quantity + 1)} style={{ width: 28, height: 28, background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)', cursor: 'pointer' }}>+</button>
                           <span style={{ minWidth: 70, textAlign: 'right', fontSize: 13, fontWeight: 600 }}>
                             {(item.price * item.quantity).toLocaleString()}đ
                           </span>

@@ -13,6 +13,7 @@ export interface AgencyDTO {
   receiverPhone?: string;
   nickname?: string;
   phone?: string;
+  email?: string;
   active: boolean;
   status?: string;
   type?: string;
@@ -33,6 +34,7 @@ export interface AgencyRegisterRequest {
   receiverPhone?: string;
   nickname?: string;
   phone: string;
+  email?: string;
   password: string;
   oldProvinceName?: string;
   oldDistrictName?: string;
@@ -51,6 +53,7 @@ export interface AgencyRequest {
   receiverPhone?: string;
   nickname?: string;
   phone?: string;
+  email?: string;
   password?: string;
   active?: boolean;
   type?: string;

@@ -9,6 +9,7 @@ public class GamificationProfileDTO {
     private Integer totalEarned;
     private Integer levelNumber;
     private String levelName;
+    private Integer ranking;
     private Integer totalOrders;
     private Double totalRevenue;
 
@@ -35,6 +36,8 @@ public class GamificationProfileDTO {
     public void setLevelNumber(Integer levelNumber) { this.levelNumber = levelNumber; }
     public String getLevelName() { return levelName; }
     public void setLevelName(String levelName) { this.levelName = levelName; }
+    public Integer getRanking() { return ranking; }
+    public void setRanking(Integer ranking) { this.ranking = ranking; }
     public Integer getTotalOrders() { return totalOrders; }
     public void setTotalOrders(Integer totalOrders) { this.totalOrders = totalOrders; }
     public Double getTotalRevenue() { return totalRevenue; }

@@ -27,7 +27,8 @@ export default function TopBar() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const { totalItems } = useCart();
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, resolvedTheme } = useTheme();
+  const currentTheme = resolvedTheme || theme;
   
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -104,13 +105,13 @@ export default function TopBar() {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(var(--text-primary), 0.05)', borderRadius: 10, padding: '6px 12px', border: '1px solid var(--border)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', background: 'var(--bg-card)', borderRadius: 10, padding: '6px 12px', border: '1px solid var(--border)' }}>
           <Search size={16} style={{ color: 'var(--text-muted)' }} />
           <input type="text" placeholder="Tìm kiếm..." style={{ background: 'none', border: 'none', color: 'var(--text-primary)', fontSize: '0.85rem', marginLeft: 8, outline: 'none', width: 120 }} />
         </div>
 
         <button 
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          onClick={() => setTheme(currentTheme === 'dark' ? 'light' : 'dark')}
           style={{ 
             background: 'var(--bg-secondary)', 
             border: '1px solid var(--border)', 
@@ -121,9 +122,9 @@ export default function TopBar() {
             display: 'flex',
             transition: 'all 0.3s ease'
           }}
-          title={mounted ? (theme === 'dark' ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối') : undefined}
+          title={mounted ? (currentTheme === 'dark' ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối') : undefined}
         >
-          {mounted && (theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />)}
+          {mounted && (currentTheme === 'dark' ? <Sun size={20} /> : <Moon size={20} />)}
           {!mounted && <div style={{ width: 20, height: 20 }} />}
         </button>
         

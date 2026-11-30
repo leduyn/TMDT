@@ -106,7 +106,7 @@ export default function LocationSelector({ selectedWardIds, onChange }: Location
         border: '1px solid var(--border)', 
         borderRadius: 8,
         padding: 8,
-        background: 'rgba(255, 255, 255, 0.02)'
+        background: 'var(--bg-card)'
       }}>
         {filteredHierarchy.map(province => {
           const wardIds = (province.wards || []).map(w => Number(w.id));

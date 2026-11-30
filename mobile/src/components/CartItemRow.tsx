@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Colors, BorderRadius, Shadow } from '../theme';
 import type { CartItem } from '../types';
 import { resolveImageUrl, formatPrice, calculateProductPrice } from '../utils';
@@ -8,17 +9,19 @@ import { useCart } from '../context/CartContext';
 interface Props {
   item: CartItem;
   onUpdateQuantity: (productId: number, qty: number) => void;
+  onToggleSelect?: (productId: number) => void;
+  showCheckbox?: boolean;
 }
 
-export function CartItemRow({ item, onUpdateQuantity }: Props) {
-  const { product, quantity } = item;
+export function CartItemRow({ item, onUpdateQuantity, onToggleSelect, showCheckbox = true }: Props) {
+  const { product, quantity, selected = true } = item;
   const { removeItem } = useCart();
 
   if (!product || typeof product.id === 'undefined') return null;
 
   const pricing = calculateProductPrice(product, quantity);
   const price = product.appliedPrice ?? product.price;
-  const hasDiscount = product.appliedPrice && product.appliedPrice < product.price;
+  const hasDiscount = Boolean(product.appliedPrice && product.appliedPrice < product.price);
   const isContactPrice = price === null || price === undefined || price === -1;
   const subtotal = isContactPrice ? 0 : (pricing.totalPrice > 0 ? pricing.totalPrice : price * quantity);
   const isTierApplied = !!pricing.tier;
@@ -38,6 +41,22 @@ export function CartItemRow({ item, onUpdateQuantity }: Props) {
 
   return (
     <View style={styles.container}>
+      {/* Checkbox for selective checkout */}
+      {showCheckbox && onToggleSelect ? (
+        <TouchableOpacity
+          style={styles.checkboxBtn}
+          onPress={() => onToggleSelect(product.id)}
+          activeOpacity={0.7}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons
+            name={selected ? 'checkbox' : 'square-outline'}
+            size={22}
+            color={selected ? Colors.primary : '#9CA3AF'}
+          />
+        </TouchableOpacity>
+      ) : null}
+
       {/* Product Image */}
       <View style={styles.imageWrapper}>
         <Image
@@ -122,10 +141,16 @@ export function CartItemRow({ item, onUpdateQuantity }: Props) {
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
+    alignItems: 'center',
     padding: 16,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
     backgroundColor: Colors.white,
+  },
+  checkboxBtn: {
+    marginRight: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   imageWrapper: {
     width: 88,

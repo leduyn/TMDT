@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import GlassCard from './GlassCard';
 import Pagination from './Pagination';
 
@@ -42,7 +42,7 @@ export default function DataTable<T extends { id?: string | number }>({
     <GlassCard style={{ overflow: 'hidden' }} className="fade-in" noPadding>
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead style={{ background: 'rgba(255,255,255,0.03)' }}>
+          <thead style={{ background: 'var(--bg-card-hover)' }}>
             <tr>
               {columns.map((col, idx) => (
                 <th 
@@ -107,7 +107,7 @@ export default function DataTable<T extends { id?: string | number }>({
       )}
       <style jsx global>{`
         .table-row-hover:hover {
-          background: rgba(255, 255, 255, 0.02);
+          background: var(--table-hover) !important;
         }
       `}</style>
     </GlassCard>

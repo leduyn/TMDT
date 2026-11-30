@@ -30,35 +30,48 @@ public class JwtResponse {
         this.token = accessToken;
         this.id = id;
         this.username = username;
-        this.email = email;
+        this.email = email != null ? email : "";
         this.roles = roles;
         this.agencyId = agencyId;
-        this.shippingAddress = shippingAddress;
+        this.shippingAddress = shippingAddress != null ? shippingAddress : "";
         this.avatarUrl = avatarUrl;
     }
 
-    public JwtResponse(String accessToken, Long id, String phone, String name, String code, List<String> roles, Long agencyId, String agencyStatus, String agencyType, String avatarUrl) {
+    public JwtResponse(String accessToken, Long id, String phone, String email, String name, String code, List<String> roles, Long agencyId, String shippingAddress, String agencyStatus, String agencyType, String avatarUrl) {
         this.token = accessToken;
         this.id = id;
         this.username = phone;
         this.phone = phone;
-        this.email = "";
+        this.email = email != null ? email : "";
         this.name = name;
         this.code = code;
         this.roles = roles;
         this.agencyId = agencyId;
-        this.shippingAddress = "";
+        this.shippingAddress = shippingAddress != null ? shippingAddress : "";
         this.agencyStatus = agencyStatus;
         this.agencyType = agencyType;
         this.avatarUrl = avatarUrl;
     }
 
-    public JwtResponse(String accessToken, Long id, String phone, String name, String code, List<String> roles, Long agencyId, String agencyStatus, String agencyType, String avatarUrl,
+    public JwtResponse(String accessToken, Long id, String phone, String email, String name, String code, List<String> roles, Long agencyId, String agencyStatus, String agencyType, String avatarUrl) {
+        this(accessToken, id, phone, email, name, code, roles, agencyId, "", agencyStatus, agencyType, avatarUrl);
+    }
+
+    public JwtResponse(String accessToken, Long id, String phone, String name, String code, List<String> roles, Long agencyId, String agencyStatus, String agencyType, String avatarUrl) {
+        this(accessToken, id, phone, "", name, code, roles, agencyId, "", agencyStatus, agencyType, avatarUrl);
+    }
+
+    public JwtResponse(String accessToken, Long id, String phone, String email, String name, String code, List<String> roles, Long agencyId, String agencyStatus, String agencyType, String avatarUrl,
                        boolean canCreateOrder, boolean canViewPrices, boolean canViewPromotions) {
-        this(accessToken, id, phone, name, code, roles, agencyId, agencyStatus, agencyType, avatarUrl);
+        this(accessToken, id, phone, email, name, code, roles, agencyId, "", agencyStatus, agencyType, avatarUrl);
         this.staff = true;
         this.canCreateOrder = canCreateOrder;
         this.canViewPrices = canViewPrices;
         this.canViewPromotions = canViewPromotions;
+    }
+
+    public JwtResponse(String accessToken, Long id, String phone, String name, String code, List<String> roles, Long agencyId, String agencyStatus, String agencyType, String avatarUrl,
+                       boolean canCreateOrder, boolean canViewPrices, boolean canViewPromotions) {
+        this(accessToken, id, phone, "", name, code, roles, agencyId, agencyStatus, agencyType, avatarUrl, canCreateOrder, canViewPrices, canViewPromotions);
     }
 }

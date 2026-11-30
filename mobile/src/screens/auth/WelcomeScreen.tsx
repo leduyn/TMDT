@@ -18,6 +18,12 @@ export function WelcomeScreen({ navigation }: any) {
 
   const isWholesale = agencyType === 'WHOLESALE';
 
+  useEffect(() => {
+    if (agencyType === 'RETAIL') {
+      navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
+    }
+  }, [agencyType, navigation]);
+
   const [customers, setCustomers] = useState<CustomerDTO[]>([]);
   const [loadingCustomers, setLoadingCustomers] = useState(isWholesale && !!agencyId);
   const [searchQuery, setSearchQuery] = useState('');

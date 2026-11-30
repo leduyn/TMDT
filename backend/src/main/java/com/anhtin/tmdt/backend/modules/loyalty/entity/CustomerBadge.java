@@ -2,12 +2,14 @@ package com.anhtin.tmdt.backend.modules.loyalty.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
-import com.anhtin.tmdt.backend.modules.user.entity.User;
+import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 @Entity
 @Table(name = "customer_badges", uniqueConstraints = {
     @UniqueConstraint(columnNames = {"customer_id", "badge_id"})
 })
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class CustomerBadge {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -15,7 +17,7 @@ public class CustomerBadge {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "customer_id", nullable = false)
-    private User customer;
+    private Agency agency;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "badge_id", nullable = false)
@@ -26,16 +28,18 @@ public class CustomerBadge {
 
     public CustomerBadge() {}
 
-    public CustomerBadge(User customer, Badge badge) {
-        this.customer = customer;
+    public CustomerBadge(Agency agency, Badge badge) {
+        this.agency = agency;
         this.badge = badge;
         this.earnedAt = LocalDateTime.now();
     }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
-    public User getCustomer() { return customer; }
-    public void setCustomer(User customer) { this.customer = customer; }
+    public Agency getAgency() { return agency; }
+    public void setAgency(Agency agency) { this.agency = agency; }
+    public Agency getCustomer() { return agency; }
+    public void setCustomer(Agency agency) { this.agency = agency; }
     public Badge getBadge() { return badge; }
     public void setBadge(Badge badge) { this.badge = badge; }
     public LocalDateTime getEarnedAt() { return earnedAt; }

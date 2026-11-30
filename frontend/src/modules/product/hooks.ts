@@ -13,6 +13,7 @@ export function useProductPage(params: {
   page?: number;
   size?: number;
   search?: string;
+  sortBy?: string;
   agencyId?: number;
   categoryId?: number;
 }) {
@@ -31,6 +32,7 @@ export function usePrefetchProducts() {
     page?: number;
     size?: number;
     search?: string;
+    sortBy?: string;
     agencyId?: number;
     categoryId?: number;
   }) => {

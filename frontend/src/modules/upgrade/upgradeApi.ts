@@ -22,6 +22,24 @@ export const upgradeApi = {
       body: JSON.stringify({ content }),
     }),
 
+  getDowngradeTerms: () => fetchJSON<UpgradeTerms>('/api/terms/customer-downgrade'),
+
+  updateDowngradeTerms: (content: string) =>
+    fetchJSON<{ message: string; version: number }>('/api/admin/terms/customer-downgrade', {
+      method: 'PUT',
+      body: JSON.stringify({ content }),
+    }),
+
+  offsetGuaranteeAll: (agencyId: number) =>
+    fetchJSON<{
+      message: string;
+      totalOffsetAmount: number;
+      remainingDebtAfterOffset: number;
+      remainingGuaranteeBalance: number;
+    }>(`/api/admin/agencies/${agencyId}/offset-guarantee-all`, {
+      method: 'POST',
+    }),
+
   getRequests: () =>
     fetchJSON<any[]>('/api/admin/agencies/upgrade-requests'),
 

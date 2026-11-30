@@ -16,9 +16,9 @@ public interface RouteRepository extends JpaRepository<Route, Long> {
     @Query("SELECT r FROM Route r WHERE r.active = true AND " +
            "r.transporter.status = com.anhtin.tmdt.backend.modules.transporter.entity.TransporterStatus.ACTIVE AND " +
            "(:originProvinceCode IS NULL OR r.originProvinceCode = :originProvinceCode) AND " +
-           "(:originWardCode IS NULL OR r.originWardCode = :originWardCode) AND " +
+           "(:originWardCode IS NULL OR r.originWardCode IS NULL OR r.originWardCode = :originWardCode) AND " +
            "(:destProvinceCode IS NULL OR r.destProvinceCode = :destProvinceCode) AND " +
-           "(:destWardCode IS NULL OR r.destWardCode = :destWardCode)")
+           "(:destWardCode IS NULL OR r.destWardCode IS NULL OR r.destWardCode = :destWardCode)")
     List<Route> searchRoutes(@Param("originProvinceCode") Long originProvinceCode,
                              @Param("originWardCode") Long originWardCode,
                              @Param("destProvinceCode") Long destProvinceCode,

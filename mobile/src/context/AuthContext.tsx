@@ -18,6 +18,7 @@ interface AuthContextType {
   agencyId: number | null;
   storedAgencyId: number | null;
   agencyType: string | null;
+  syncAgencyType: (nextType: string) => Promise<void>;
   isStaff: boolean;
   canCreateOrder: boolean;
   canViewPrices: boolean;
@@ -115,20 +116,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await AsyncStorage.setItem('agencyType', res.agencyType);
       setAgencyType(res.agencyType);
     }
-    const fullUser: UserDTO = {
-      id: res.id,
-      username: res.username,
-      email: res.email || '',
-      role: res.roles?.[0] || 'ROLE_AGENCY',
-      agencyId: res.agencyId,
-      displayName: res.name || res.username,
-      phone: res.phone || data.phone,
-      avatarUrl: res.avatarUrl,
-      staff: !!res.staff,
-      canCreateOrder: res.canCreateOrder ?? true,
-      canViewPrices: res.canViewPrices ?? true,
-      canViewPromotions: res.canViewPromotions ?? true,
-    };
+    let fullUser: UserDTO;
+    try {
+      fullUser = await userApi.getMe();
+    } catch {
+      fullUser = {
+        id: res.id,
+        username: res.username,
+        email: res.email || '',
+        role: res.roles?.[0] || 'ROLE_AGENCY',
+        agencyId: res.agencyId,
+        displayName: res.name || res.username,
+        phone: res.phone || data.phone,
+        shippingAddress: res.shippingAddress || '',
+        avatarUrl: res.avatarUrl,
+      };
+    }
+    fullUser.staff = !!res.staff;
+    fullUser.canCreateOrder = res.canCreateOrder ?? true;
+    fullUser.canViewPrices = res.canViewPrices ?? true;
+    fullUser.canViewPromotions = res.canViewPromotions ?? true;
     await AsyncStorage.setItem('user', JSON.stringify(fullUser));
     await applyStaffFlags(res);
     await refreshStaffPermissions();
@@ -163,6 +170,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setCanViewPrices(res.canViewPrices ?? true);
     setCanViewPromotions(res.canViewPromotions ?? true);
   };
+
+  const syncAgencyType = useCallback(async (nextType: string) => {
+    if (!nextType) return;
+    setAgencyType((prev) => (prev === nextType ? prev : nextType));
+    try {
+      await AsyncStorage.setItem('agencyType', nextType);
+    } catch {}
+  }, []);
 
   const register = useCallback(async (data: RegisterRequest) => {
     await authApi.register(data);
@@ -200,9 +215,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         isAuthenticated: !!token,
         userRole: user?.role ?? null,
-        agencyId: user?.agencyId ?? null,
+        agencyId: user?.agencyId ?? storedAgencyId ?? (user?.agencyIds?.[0] ? Number(user.agencyIds[0]) : null),
         storedAgencyId,
         agencyType,
+        syncAgencyType,
         isStaff,
         canCreateOrder,
         canViewPrices,

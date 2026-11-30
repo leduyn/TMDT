@@ -56,7 +56,8 @@ public class TransporterService {
     public List<TransporterDTO> getAllTransporters(String search) {
         List<Transporter> transporters;
         if (search != null && !search.isBlank()) {
-            transporters = transporterRepository.findByNameContainingIgnoreCaseOrCodeContainingIgnoreCase(search.trim(), search.trim());
+            String q = search.trim();
+            transporters = transporterRepository.findByNameContainingIgnoreCaseOrCodeContainingIgnoreCaseOrPhoneContainingIgnoreCase(q, q, q);
         } else {
             transporters = transporterRepository.findAll();
         }
@@ -160,6 +161,28 @@ public class TransporterService {
         route.setDestWardName(req.getDestWardName());
         route.setDeliveryDays(req.getDeliveryDays());
         TransporterRoute savedRoute = routeRepository.save(route);
+
+        // Also sync to Route entity (table routes) so it is immediately searchable in searchRoutes
+        try {
+            com.anhtin.tmdt.backend.modules.transporter.entity.Route scheduleRoute = new com.anhtin.tmdt.backend.modules.transporter.entity.Route();
+            scheduleRoute.setTransporter(savedTransporter);
+            scheduleRoute.setActive(true);
+            scheduleRoute.setRouteName(req.getRouteName() != null && !req.getRouteName().isBlank() ? req.getRouteName() :
+                    (req.getOriginProvinceName() != null ? req.getOriginProvinceName() : "") + " → " + (req.getDestProvinceName() != null ? req.getDestProvinceName() : ""));
+            scheduleRoute.setOriginProvinceCode(req.getOriginProvinceCode());
+            scheduleRoute.setOriginProvinceName(req.getOriginProvinceName());
+            scheduleRoute.setOriginWardCode(req.getOriginWardCode());
+            scheduleRoute.setOriginWardName(req.getOriginWardName());
+            scheduleRoute.setDestProvinceCode(req.getDestProvinceCode());
+            scheduleRoute.setDestProvinceName(req.getDestProvinceName());
+            scheduleRoute.setDestWardCode(req.getDestWardCode());
+            scheduleRoute.setDestWardName(req.getDestWardName());
+            scheduleRoute.setDeliveryDays(req.getDeliveryDays());
+            scheduleRouteRepository.save(scheduleRoute);
+        } catch (Exception ex) {
+            // Log but don't fail quick-create
+            System.err.println("Warning: Failed to sync Route table on quick-create: " + ex.getMessage());
+        }
 
         if (req.getContactName() != null && !req.getContactName().isBlank()) {
             TransporterContact contact = new TransporterContact();

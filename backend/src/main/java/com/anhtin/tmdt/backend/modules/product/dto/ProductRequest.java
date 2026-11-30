@@ -39,6 +39,7 @@ public class ProductRequest {
 
     private Boolean isAppVisible = true;
     private Boolean isWebVisible = true;
+    private Boolean commissionEligible = true;
     private String tags;
     private Integer bravoOrder;
     private String unit;
@@ -94,6 +95,8 @@ public class ProductRequest {
     public void setIsAppVisible(Boolean isAppVisible) { this.isAppVisible = isAppVisible; }
     public Boolean getIsWebVisible() { return isWebVisible; }
     public void setIsWebVisible(Boolean isWebVisible) { this.isWebVisible = isWebVisible; }
+    public Boolean getCommissionEligible() { return commissionEligible; }
+    public void setCommissionEligible(Boolean commissionEligible) { this.commissionEligible = commissionEligible; }
     public String getTags() { return tags; }
     public void setTags(String tags) { this.tags = tags; }
     public Integer getBravoOrder() { return bravoOrder; }

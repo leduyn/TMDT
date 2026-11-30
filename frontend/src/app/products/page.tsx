@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { productApi, categoryApi, ProductDTO, PageResponse, CategoryDTO } from '@/lib/api';
+import { productApi, categoryApi, favoriteApi, ProductDTO, PageResponse, CategoryDTO, FavoriteOverviewStatsDTO } from '@/lib/api';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
@@ -31,6 +31,11 @@ import {
   AlertTriangle,
   ExternalLink,
   Upload,
+  Heart,
+  Users,
+  TrendingUp,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 export default function ProductsPage() {
@@ -39,6 +44,10 @@ export default function ProductsPage() {
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
+  const [sortBy, setSortBy] = useState<string>('');
+  const [showFavStats, setShowFavStats] = useState(true);
+  const [favOverview, setFavOverview] = useState<FavoriteOverviewStatsDTO | null>(null);
+  const [favOverviewLoading, setFavOverviewLoading] = useState(false);
   const { user, isStaff, canViewPrices } = useAuth();
   const { addToCart } = useCart();
   const queryClient = useQueryClient();
@@ -58,6 +67,7 @@ export default function ProductsPage() {
     page,
     size: pageSize,
     search: debouncedSearch || undefined,
+    sortBy: sortBy || undefined,
     agencyId: getAgencyId(),
     categoryId: categoryFilterId,
   });
@@ -92,15 +102,15 @@ export default function ProductsPage() {
     queryClient.prefetchQuery({
       queryKey: productKeys.page({
         page: newPage + 1, size: pageSize, search: debouncedSearch || undefined,
-        agencyId: getAgencyId(), categoryId: categoryFilterId,
+        sortBy: sortBy || undefined, agencyId: getAgencyId(), categoryId: categoryFilterId,
       }),
       queryFn: () => productApi.getPage({
         page: newPage + 1, size: pageSize, search: debouncedSearch || undefined,
-        agencyId: getAgencyId(), categoryId: categoryFilterId,
+        sortBy: sortBy || undefined, agencyId: getAgencyId(), categoryId: categoryFilterId,
       }),
       staleTime: 30 * 1000,
     });
-  }, [pageSize, debouncedSearch, categoryFilterId]);
+  }, [pageSize, debouncedSearch, sortBy, categoryFilterId]);
 
   const handleCategoryChange = useCallback(async (level: number, catId: number | undefined) => {
     setSelectedCategoryIds(prev => {
@@ -156,8 +166,27 @@ export default function ProductsPage() {
     }
   };
 
+  const handleToggleCommissionEligible = async (p: ProductDTO) => {
+    const nextValue = !(p.commissionEligible ?? true);
+    try {
+      await productApi.updateCommissionEligible(p.id, nextValue);
+      queryClient.invalidateQueries({ queryKey: productKeys.all });
+    } catch (err: any) {
+      alert(err.message || 'Không thể cập nhật trạng thái hoa hồng');
+    }
+  };
+
   const isAuthorized = user?.roles.some(r => ['ROLE_COMPANY', 'ROLE_AGENCY', 'ROLE_ADMIN'].includes(r));
   const isCompanyAdmin = user?.roles.some(r => ['ROLE_COMPANY', 'ROLE_ADMIN'].includes(r));
+
+  useEffect(() => {
+    if (!isCompanyAdmin) return;
+    setFavOverviewLoading(true);
+    favoriteApi.getOverviewStats(5)
+      .then(setFavOverview)
+      .catch(() => setFavOverview(null))
+      .finally(() => setFavOverviewLoading(false));
+  }, [isCompanyAdmin]);
   const priceHidden = isStaff && !canViewPrices;
 
   const products = pageData?.content || [];
@@ -196,7 +225,7 @@ export default function ProductsPage() {
       key: 'name',
       render: (p) => (
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <Link href={`/products/${p.id}`} style={{ fontWeight: 600, color: 'white', textDecoration: 'none' }}>
+          <Link href={`/products/${p.id}`} style={{ fontWeight: 600, color: 'var(--text-primary)', textDecoration: 'none' }}>
             {p.name}
           </Link>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{p.categoryName || 'Chưa phân loại'}</span>
@@ -291,6 +320,48 @@ export default function ProductsPage() {
       key: 'isDropship',
       align: 'center',
       render: (p) => p.isDropship ? <Badge label="Dropship" type="primary" /> : <Badge label="Standard" type="info" />
+    },
+    ...(isCompanyAdmin ? [{
+      header: 'Chiết khấu',
+      key: 'commissionEligible',
+      align: 'center' as const,
+      render: (p: ProductDTO) => {
+        const eligible = p.commissionEligible ?? true;
+        return (
+          <button
+            type="button"
+            onClick={() => handleToggleCommissionEligible(p)}
+            title={eligible ? 'Bấm để loại trừ khỏi hoa hồng/chiết khấu' : 'Bấm để bật lại tính hoa hồng/chiết khấu'}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 999,
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              border: `1px solid ${eligible ? 'rgba(16,185,129,0.35)' : 'rgba(244,63,94,0.4)'}`,
+              background: eligible ? 'rgba(16,185,129,0.12)' : 'rgba(244,63,94,0.14)',
+              color: eligible ? '#34d399' : '#fb7185',
+            }}
+          >
+            {eligible ? '✓ Tính CK' : '✕ Không tính CK'}
+          </button>
+        );
+      }
+    }] : []),
+    {
+      header: 'Đánh giá / Yêu thích',
+      key: 'engagement',
+      align: 'center',
+      render: (p) => (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, fontSize: '0.8rem' }}>
+          <span style={{ color: '#f59e0b', fontWeight: 700 }}>
+            ★ {(p.averageRating ?? 0).toFixed(1)} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({p.reviewCount ?? 0})</span>
+          </span>
+          <span style={{ color: '#f43f5e', fontWeight: 600 }}>
+            ♥ {p.favoriteCount ?? 0}
+          </span>
+        </div>
+      )
     },
     {
       header: 'Thao tác',
@@ -430,6 +501,152 @@ export default function ProductsPage() {
           </div>
         </GlassCard>
 
+        {/* Favorite Statistics Overview (Admin / Company) */}
+        {isCompanyAdmin && (
+          <GlassCard style={{ padding: '16px 20px', marginBottom: 20, borderColor: 'rgba(244, 63, 94, 0.25)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{
+                  width: 34, height: 34, borderRadius: 10,
+                  background: 'rgba(244, 63, 94, 0.14)', color: '#fb7185',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center'
+                }}>
+                  <Heart size={18} />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.98rem', color: 'var(--text-primary)' }}>
+                    Thống kê yêu thích sản phẩm
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    Tổng hợp mức độ quan tâm của khách hàng &amp; đại lý trên toàn hệ thống
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortBy(prev => (prev === 'favorite_desc' ? '' : 'favorite_desc'));
+                    setPage(0);
+                  }}
+                  className={sortBy === 'favorite_desc' ? 'btn-primary' : 'btn-outline'}
+                  style={{ padding: '6px 12px', borderRadius: 8, fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <TrendingUp size={14} />
+                  {sortBy === 'favorite_desc' ? 'Đang xếp theo yêu thích' : 'Lọc SP yêu thích nhất'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowFavStats(prev => !prev)}
+                  className="btn-outline"
+                  style={{ padding: '6px 10px', borderRadius: 8, fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                >
+                  {showFavStats ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  {showFavStats ? 'Thu gọn' : 'Mở rộng'}
+                </button>
+              </div>
+            </div>
+
+            {showFavStats && (
+              <div style={{ marginTop: 16 }}>
+                {favOverviewLoading ? (
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '8px 0' }}>
+                    Đang tải thống kê yêu thích...
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
+                      <div style={{ padding: '12px 14px', borderRadius: 12, background: 'rgba(244, 63, 94, 0.08)', border: '1px solid rgba(244, 63, 94, 0.2)' }}>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <Heart size={13} color="#fb7185" /> Tổng lượt yêu thích
+                        </div>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#fb7185', marginTop: 4 }}>
+                          {favOverview?.totalFavorites ?? 0}
+                        </div>
+                      </div>
+                      <div style={{ padding: '12px 14px', borderRadius: 12, background: 'rgba(99, 102, 241, 0.08)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <Package size={13} color="var(--accent-light)" /> Sản phẩm được thích
+                        </div>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--accent-light)', marginTop: 4 }}>
+                          {favOverview?.favoritedProductCount ?? 0}
+                        </div>
+                      </div>
+                      <div style={{ padding: '12px 14px', borderRadius: 12, background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <Users size={13} color="#34d399" /> Tài khoản quan tâm
+                        </div>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#34d399', marginTop: 4 }}>
+                          {favOverview?.uniquePrincipalCount ?? 0}
+                        </div>
+                      </div>
+                    </div>
+
+                    {favOverview && favOverview.topProducts.length > 0 ? (
+                      <div>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                          Top sản phẩm được yêu thích nhiều nhất
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
+                          {favOverview.topProducts.map((item, idx) => (
+                            <Link
+                              key={item.productId}
+                              href={`/products/${item.productId}`}
+                              style={{
+                                display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px',
+                                borderRadius: 10, border: '1px solid var(--border)', background: 'rgba(255,255,255,0.03)',
+                                textDecoration: 'none', color: 'inherit', transition: 'border-color 0.2s'
+                              }}
+                            >
+                              <div style={{
+                                width: 22, height: 22, borderRadius: 6, flexShrink: 0,
+                                background: idx === 0 ? 'rgba(244, 63, 94, 0.22)' : 'rgba(255,255,255,0.08)',
+                                color: idx === 0 ? '#fb7185' : 'var(--text-secondary)',
+                                fontSize: '0.75rem', fontWeight: 800,
+                                display: 'flex', alignItems: 'center', justifyContent: 'center'
+                              }}>
+                                #{idx + 1}
+                              </div>
+                              {item.imageUrl ? (
+                                <img
+                                  src={resolveImageUrl(item.imageUrl)}
+                                  alt={item.productName}
+                                  style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+                                />
+                              ) : (
+                                <div style={{
+                                  width: 38, height: 38, borderRadius: 8, flexShrink: 0,
+                                  background: 'rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)'
+                                }}>
+                                  <Package size={16} />
+                                </div>
+                              )}
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {item.productName}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, fontSize: '0.75rem' }}>
+                                  <span style={{ color: '#fb7185', fontWeight: 700 }}>♥ {item.favoriteCount}</span>
+                                  <span style={{ color: '#f59e0b' }}>★ {(item.averageRating ?? 0).toFixed(1)}</span>
+                                </div>
+                              </div>
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', padding: '6px 0' }}>
+                        Chưa có lượt yêu thích nào được ghi nhận.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </GlassCard>
+        )}
+
         {/* Skeleton loading */}
         {loading && !pageData ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 24 }}>
@@ -458,9 +675,26 @@ export default function ProductsPage() {
           </GlassCard>
         ) : (
           <>
-            <div style={{ marginBottom: 20, fontSize: '0.85rem', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ marginBottom: 20, fontSize: '0.85rem', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
               <span>Hiển thị {totalElements} sản phẩm</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <select
+                  value={sortBy}
+                  onChange={(e) => { setPage(0); setSortBy(e.target.value); }}
+                  aria-label="Sắp xếp sản phẩm"
+                  style={{
+                    padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)',
+                    background: 'rgba(255,255,255,0.05)', color: 'var(--text-secondary)',
+                    fontSize: '0.8rem', cursor: 'pointer'
+                  }}
+                >
+                  <option value="">Sắp xếp: Mặc định</option>
+                  <option value="favorite_desc">Yêu thích nhiều nhất</option>
+                  <option value="rating_desc">Đánh giá cao nhất</option>
+                  <option value="newest">Mới nhất</option>
+                  <option value="price_asc">Giá tăng dần</option>
+                  <option value="price_desc">Giá giảm dần</option>
+                </select>
                 <span>Chế độ: {viewMode === 'grid' ? 'Lưới' : 'Bảng'}</span>
                 <select
                   value={pageSize}
@@ -532,6 +766,15 @@ export default function ProductsPage() {
                           label={product.stockQuantity > 0 ? `Kho: ${product.stockQuantity}` : 'Hết hàng'} 
                           type={product.stockQuantity > 0 ? 'success' : 'warning'} 
                         />
+                      )}
+                      {(product.reviewCount ?? 0) > 0 && (
+                        <Badge label={`★ ${(product.averageRating ?? 0).toFixed(1)} (${product.reviewCount})`} type="info" />
+                      )}
+                      {(product.favoriteCount ?? 0) > 0 && (
+                        <Badge label={`♥ ${product.favoriteCount}`} type="error" />
+                      )}
+                      {isCompanyAdmin && product.commissionEligible === false && (
+                        <Badge label="Không tính CK" type="error" />
                       )}
                     </div>
 

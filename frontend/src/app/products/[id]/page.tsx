@@ -4,7 +4,25 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { productApi, facetedSearchApi, attributeApi, ProductDTO, ProductTierPriceDTO, AttributeValueDTO, ProductPolicyPreviewDTO, PolicyEffectDTO, PriceFlowDetailsDTO } from '@/lib/api';
+import {
+  productApi,
+  facetedSearchApi,
+  attributeApi,
+  reviewApi,
+  adminReviewApi,
+  favoriteApi,
+  inventoryApi,
+  ProductDTO,
+  ProductWarehouseBalanceDTO,
+  ProductTierPriceDTO,
+  AttributeValueDTO,
+  ProductReviewDTO,
+  ProductReviewSummaryDTO,
+  ProductFavoriteStatsDTO,
+  ProductPolicyPreviewDTO,
+  PolicyEffectDTO,
+  PriceFlowDetailsDTO,
+} from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { resolveImageUrl, calculateProductPrice } from '@/lib/utils';
@@ -35,7 +53,19 @@ export default function ProductDetailPage() {
   const [availableAttributes, setAvailableAttributes] = useState<Record<string, string[]>>({});
   const [resolvedPrice, setResolvedPrice] = useState<number | null>(null);
   const [agencyId, setAgencyId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'DESCRIPTION' | 'MANUAL' | 'SPECIFICATIONS'>('DESCRIPTION');
+  const [activeTab, setActiveTab] = useState<'DESCRIPTION' | 'MANUAL' | 'SPECIFICATIONS' | 'REVIEWS' | 'FAVORITES' | 'INVENTORY'>('DESCRIPTION');
+  const [reviewSummary, setReviewSummary] = useState<ProductReviewSummaryDTO | null>(null);
+  const [reviews, setReviews] = useState<ProductReviewDTO[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewRatingFilter, setReviewRatingFilter] = useState<number | undefined>(undefined);
+  const [replyTargetId, setReplyTargetId] = useState<number | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replySaving, setReplySaving] = useState(false);
+  const [favoriteLoading, setFavoriteLoading] = useState(false);
+  const [favoriteStats, setFavoriteStats] = useState<ProductFavoriteStatsDTO | null>(null);
+  const [favoriteStatsLoading, setFavoriteStatsLoading] = useState(false);
+  const [warehouseBalances, setWarehouseBalances] = useState<ProductWarehouseBalanceDTO[]>([]);
+  const [warehouseBalancesLoading, setWarehouseBalancesLoading] = useState(false);
   const [tierPrices, setTierPrices] = useState<ProductTierPriceDTO[]>([]);
   const [selectedTierQty, setSelectedTierQty] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
@@ -54,6 +84,41 @@ export default function ProductDetailPage() {
       }
     }
   }, [id]);
+
+  // Load product review summary, review list, favorite stats & warehouse balances
+  useEffect(() => {
+    if (!activeProductId || !isCompanyAdmin) return;
+    setFavoriteStatsLoading(true);
+    favoriteApi.getProductStats(activeProductId)
+      .then(setFavoriteStats)
+      .catch(() => setFavoriteStats(null))
+      .finally(() => setFavoriteStatsLoading(false));
+  }, [activeProductId, isCompanyAdmin, product?.favoriteCount]);
+
+  useEffect(() => {
+    if (!activeProductId) return;
+    reviewApi.getProductSummary(activeProductId)
+      .then(setReviewSummary)
+      .catch(() => setReviewSummary(null));
+  }, [activeProductId]);
+
+  useEffect(() => {
+    if (!activeProductId) return;
+    setReviewsLoading(true);
+    reviewApi.getProductReviews(activeProductId, { rating: reviewRatingFilter, page: 0, size: 20 })
+      .then(res => setReviews(res.content || []))
+      .catch(() => setReviews([]))
+      .finally(() => setReviewsLoading(false));
+  }, [activeProductId, reviewRatingFilter]);
+
+  useEffect(() => {
+    if (!activeProductId || !isCompanyAdmin) return;
+    setWarehouseBalancesLoading(true);
+    inventoryApi.getProductWarehouseBalances(activeProductId)
+      .then(setWarehouseBalances)
+      .catch(() => setWarehouseBalances([]))
+      .finally(() => setWarehouseBalancesLoading(false));
+  }, [activeProductId, isCompanyAdmin]);
 
   useEffect(() => {
     if (!activeProductId) return;
@@ -332,10 +397,49 @@ export default function ProductDetailPage() {
             <div>
               {product.categoryName && <span className="badge badge-primary" style={{ marginBottom: 12, display: 'inline-block' }}>{product.categoryName}</span>}
               <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 12px', lineHeight: 1.3 }}>{product.name}</h1>
-              <div style={{ display: 'flex', gap: 16, color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 20 }}>
+              <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 20 }}>
                 {product.brand && <span>Thương hiệu: <strong>{product.brand.name}</strong></span>}
                 {product.productType && <span>Loại SP: <strong>{product.productType.name}</strong></span>}
                 <span>Mã SP: <strong>{product.productCode || `#${product.id}`}</strong></span>
+                <span
+                  onClick={() => setActiveTab('REVIEWS')}
+                  style={{ cursor: 'pointer', color: '#f59e0b', fontWeight: 700 }}
+                  title="Xem đánh giá sản phẩm"
+                >
+                  ★ {(reviewSummary?.averageRating ?? product.averageRating ?? 0).toFixed(1)} ({reviewSummary?.totalReviews ?? product.reviewCount ?? 0} đánh giá)
+                </span>
+                <button
+                  type="button"
+                  disabled={favoriteLoading}
+                  onClick={async () => {
+                    if (!product || favoriteLoading) return;
+                    setFavoriteLoading(true);
+                    try {
+                      const res = await favoriteApi.toggle(product.id);
+                      setProduct(prev => prev ? { ...prev, favorited: res.favorited, favoriteCount: res.favoriteCount } : prev);
+                    } catch {
+                      alert('Vui lòng đăng nhập để thêm vào danh sách yêu thích.');
+                    } finally {
+                      setFavoriteLoading(false);
+                    }
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    border: product.favorited ? '1px solid rgba(244,63,94,0.5)' : '1px solid rgba(255,255,255,0.12)',
+                    background: product.favorited ? 'rgba(244,63,94,0.14)' : 'rgba(255,255,255,0.04)',
+                    color: product.favorited ? '#fb7185' : 'var(--text-secondary)',
+                    fontSize: '0.85rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span>{product.favorited ? '♥' : '♡'}</span>
+                  <span>{product.favoriteCount ?? 0} yêu thích</span>
+                </button>
                 {product.status && (
                   <span>Trạng thái: 
                     <strong style={{
@@ -642,7 +746,7 @@ export default function ProductDetailPage() {
                 onChange={(e) => handleQtyChange(Math.max(product.minPurchaseQuantity || 1, parseInt(e.target.value) || 1))}
                 min={product.minPurchaseQuantity || 1}
                 step={product.quantityStep || 1}
-                style={{ width: 50, textAlign: 'center', background: 'transparent', border: 'none', color: '#fff', fontSize: '1rem', fontWeight: 600 }}
+                style={{ width: 50, textAlign: 'center', background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: '1rem', fontWeight: 600 }}
               />
               <button
                 type="button"
@@ -710,6 +814,49 @@ export default function ProductDetailPage() {
                 Thông số kỹ thuật
               </button>
             )}
+            <button
+              onClick={() => setActiveTab('REVIEWS')}
+              style={{
+                padding: '12px 0', border: 'none', background: 'none', cursor: 'pointer',
+                color: activeTab === 'REVIEWS' ? 'var(--accent-light)' : 'var(--text-muted)',
+                fontWeight: 700, fontSize: '1.1rem',
+                borderBottom: activeTab === 'REVIEWS' ? '3px solid var(--accent)' : '3px solid transparent',
+                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              Đánh giá ({reviewSummary?.totalReviews ?? product.reviewCount ?? 0})
+            </button>
+            {isCompanyAdmin && (
+              <>
+                <button
+                  onClick={() => setActiveTab('INVENTORY')}
+                  style={{
+                    padding: '12px 0', border: 'none', background: 'none', cursor: 'pointer',
+                    color: activeTab === 'INVENTORY' ? '#34d399' : 'var(--text-muted)',
+                    fontWeight: 700, fontSize: '1.1rem',
+                    borderBottom: activeTab === 'INVENTORY' ? '3px solid #34d399' : '3px solid transparent',
+                    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  Tồn kho theo kho ({warehouseBalances.reduce((sum, b) => sum + (b.availableQty || 0), 0)})
+                </button>
+                <button
+                  onClick={() => setActiveTab('FAVORITES')}
+                  style={{
+                    padding: '12px 0', border: 'none', background: 'none', cursor: 'pointer',
+                    color: activeTab === 'FAVORITES' ? '#fb7185' : 'var(--text-muted)',
+                    fontWeight: 700, fontSize: '1.1rem',
+                    borderBottom: activeTab === 'FAVORITES' ? '3px solid #fb7185' : '3px solid transparent',
+                    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  Thống kê yêu thích ({favoriteStats?.favoriteCount ?? product.favoriteCount ?? 0})
+                </button>
+              </>
+            )}
           </div>
 
           {/* Tab Content */}
@@ -750,6 +897,315 @@ export default function ProductDetailPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {activeTab === 'REVIEWS' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                {/* Summary Banner */}
+                <div className="glass-card" style={{ padding: 20, display: 'flex', gap: 28, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div style={{ textAlign: 'center', minWidth: 120 }}>
+                    <div style={{ fontSize: '2.5rem', fontWeight: 800, color: '#f59e0b', lineHeight: 1.1 }}>
+                      {(reviewSummary?.averageRating ?? product.averageRating ?? 0).toFixed(1)}
+                    </div>
+                    <div style={{ color: '#f59e0b', fontSize: '1rem', marginTop: 4 }}>★★★★★</div>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                      {reviewSummary?.totalReviews ?? product.reviewCount ?? 0} đánh giá
+                    </div>
+                  </div>
+                  <div style={{ flex: 1, minWidth: 220, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {(reviewSummary?.breakdown || [5, 4, 3, 2, 1].map(star => ({ star, count: 0, percent: 0 }))).map(row => (
+                      <div key={row.star} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.85rem' }}>
+                        <span style={{ width: 28, color: 'var(--text-secondary)' }}>{row.star} ★</span>
+                        <div style={{ flex: 1, height: 8, background: 'rgba(255,255,255,0.08)', borderRadius: 4, overflow: 'hidden' }}>
+                          <div style={{ width: `${row.percent}%`, height: '100%', background: '#f59e0b' }} />
+                        </div>
+                        <span style={{ width: 42, textAlign: 'right', color: 'var(--text-muted)' }}>{row.percent}%</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={reviewRatingFilter === undefined ? 'btn-primary' : 'btn-outline'}
+                      style={{ padding: '6px 12px', fontSize: '0.85rem' }}
+                      onClick={() => setReviewRatingFilter(undefined)}
+                    >
+                      Tất cả
+                    </button>
+                    {[5, 4, 3, 2, 1].map(star => (
+                      <button
+                        key={star}
+                        type="button"
+                        className={reviewRatingFilter === star ? 'btn-primary' : 'btn-outline'}
+                        style={{ padding: '6px 12px', fontSize: '0.85rem' }}
+                        onClick={() => setReviewRatingFilter(star)}
+                      >
+                        {star} ★
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Reviews List */}
+                {reviewsLoading ? (
+                  <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>Đang tải đánh giá...</div>
+                ) : reviews.length === 0 ? (
+                  <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    Chưa có đánh giá nào cho sản phẩm này.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    {reviews.map(rev => (
+                      <div key={rev.id} className="glass-card" style={{ padding: 18 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <strong style={{ color: '#f8fafc' }}>{rev.customerName || rev.agencyName || 'Người mua'}</strong>
+                              {rev.verifiedPurchase && (
+                                <span className="badge badge-success" style={{ fontSize: '0.72rem' }}>✓ Đã mua hàng</span>
+                              )}
+                              <span style={{ color: '#f59e0b', fontSize: '0.85rem' }}>{'★'.repeat(rev.rating)}</span>
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                              {rev.createdAt ? new Date(rev.createdAt).toLocaleString('vi-VN') : ''}
+                            </div>
+                          </div>
+                          {isCompanyAdmin && (
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              style={{ padding: '4px 10px', fontSize: '0.8rem' }}
+                              onClick={() => {
+                                setReplyTargetId(replyTargetId === rev.id ? null : rev.id);
+                                setReplyText(rev.adminReply || '');
+                              }}
+                            >
+                              {rev.adminReply ? 'Sửa phản hồi' : 'Phản hồi'}
+                            </button>
+                          )}
+                        </div>
+                        <p style={{ margin: '10px 0 0', color: 'var(--text-secondary)', lineHeight: 1.6 }}>{rev.comment}</p>
+                        {rev.mediaUrls && rev.mediaUrls.length > 0 && (
+                          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                            {rev.mediaUrls.map((url, idx) => (
+                              <img
+                                key={`${url}-${idx}`}
+                                src={resolveImageUrl(url)}
+                                alt="Review photo"
+                                style={{ width: 68, height: 68, objectFit: 'cover', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)' }}
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {rev.adminReply && (
+                          <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 8, background: 'rgba(99,102,241,0.08)', borderLeft: '3px solid var(--accent)' }}>
+                            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-light)', marginBottom: 4 }}>
+                              Phản hồi từ Shop {rev.repliedBy ? `(${rev.repliedBy})` : ''}
+                            </div>
+                            <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{rev.adminReply}</div>
+                          </div>
+                        )}
+                        {isCompanyAdmin && replyTargetId === rev.id && (
+                          <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
+                            <input
+                              type="text"
+                              value={replyText}
+                              onChange={e => setReplyText(e.target.value)}
+                              placeholder="Nhập phản hồi của shop..."
+                              style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(15,23,42,0.6)', color: 'white' }}
+                            />
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              disabled={replySaving || !replyText.trim()}
+                              style={{ padding: '8px 16px' }}
+                              onClick={async () => {
+                                setReplySaving(true);
+                                try {
+                                  await adminReviewApi.reply(rev.id, replyText.trim());
+                                  const refreshed = await reviewApi.getProductReviews(activeProductId, { rating: reviewRatingFilter, page: 0, size: 20 });
+                                  setReviews(refreshed.content || []);
+                                  setReplyTargetId(null);
+                                  setReplyText('');
+                                } catch (err: any) {
+                                  alert(err?.message || 'Lỗi gửi phản hồi');
+                                } finally {
+                                  setReplySaving(false);
+                                }
+                              }}
+                            >
+                              Gửi
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'INVENTORY' && isCompanyAdmin && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                  <h4 style={{ margin: 0, fontSize: '1rem', color: '#f8fafc' }}>
+                    Phân bổ tồn kho tại các kho
+                  </h4>
+                  <Link href="/warehouse/inventory" className="btn-secondary" style={{ textDecoration: 'none', fontSize: '0.85rem', padding: '8px 14px' }}>
+                    Mở báo cáo tồn kho chi tiết →
+                  </Link>
+                </div>
+                {warehouseBalancesLoading ? (
+                  <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    Đang tải dữ liệu tồn kho...
+                  </div>
+                ) : warehouseBalances.length === 0 ? (
+                  <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    Chưa có dữ liệu tồn kho theo kho cho sản phẩm này.
+                  </div>
+                ) : (
+                  <div className="glass-card" style={{ padding: 20, overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.92rem' }}>
+                      <thead>
+                        <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Kho hàng</th>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600, textAlign: 'right' }}>Tồn thực tế</th>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600, textAlign: 'right' }}>Chờ xác nhận</th>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600, textAlign: 'right' }}>Chờ giao</th>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600, textAlign: 'right' }}>Khả dụng</th>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600, textAlign: 'right' }}>Định mức tối thiểu</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {warehouseBalances.map((wb) => (
+                          <tr key={wb.warehouseId} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                            <td style={{ padding: '12px 8px', fontWeight: 600, color: '#f8fafc' }}>
+                              {wb.warehouseName} ({wb.warehouseCode})
+                              {wb.isDefault && (
+                                <span style={{
+                                  marginLeft: 8, padding: '2px 8px', borderRadius: 999,
+                                  fontSize: '0.72rem', background: 'rgba(16,185,129,0.16)', color: '#34d399'
+                                }}>
+                                  Mặc định
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '12px 8px', textAlign: 'right', fontWeight: 700, color: '#e2e8f0' }}>{wb.onHandQty}</td>
+                            <td style={{ padding: '12px 8px', textAlign: 'right', color: '#f59e0b' }}>{wb.pendingConfirmQty}</td>
+                            <td style={{ padding: '12px 8px', textAlign: 'right', color: '#38bdf8' }}>{wb.awaitingDeliveryQty}</td>
+                            <td style={{ padding: '12px 8px', textAlign: 'right', fontWeight: 700, color: wb.availableQty > 0 ? '#34d399' : '#f87171' }}>
+                              {wb.availableQty}
+                            </td>
+                            <td style={{ padding: '12px 8px', textAlign: 'right', color: 'var(--text-muted)' }}>
+                              {wb.minStockThreshold ?? 0}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'FAVORITES' && isCompanyAdmin && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
+                  <div className="glass-card" style={{ padding: 18, borderColor: 'rgba(244,63,94,0.3)' }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 6 }}>Tổng lượt yêu thích</div>
+                    <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#fb7185' }}>
+                      {favoriteStats?.favoriteCount ?? product.favoriteCount ?? 0}
+                    </div>
+                  </div>
+                  <div className="glass-card" style={{ padding: 18 }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 6 }}>Khách hàng (USER)</div>
+                    <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-light)' }}>
+                      {favoriteStats?.breakdownByType?.USER ?? 0}
+                    </div>
+                  </div>
+                  <div className="glass-card" style={{ padding: 18 }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 6 }}>Đại lý (AGENCY)</div>
+                    <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#34d399' }}>
+                      {favoriteStats?.breakdownByType?.AGENCY ?? 0}
+                    </div>
+                  </div>
+                  <div className="glass-card" style={{ padding: 18 }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 6 }}>Nhân viên Đại lý</div>
+                    <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#f59e0b' }}>
+                      {favoriteStats?.breakdownByType?.AGENCY_STAFF ?? 0}
+                    </div>
+                  </div>
+                </div>
+
+                {favoriteStatsLoading ? (
+                  <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    Đang tải danh sách yêu thích...
+                  </div>
+                ) : !favoriteStats || favoriteStats.fans.length === 0 ? (
+                  <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    Chưa có khách hàng hoặc đại lý nào yêu thích sản phẩm này.
+                  </div>
+                ) : (
+                  <div className="glass-card" style={{ padding: 20, overflowX: 'auto' }}>
+                    <h4 style={{ margin: '0 0 16px', fontSize: '1rem', color: '#f8fafc' }}>
+                      Danh sách người quan tâm ({favoriteStats.fans.length})
+                    </h4>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.92rem' }}>
+                      <thead>
+                        <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Tên khách hàng / Đại lý</th>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Phân loại</th>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Thông tin liên hệ</th>
+                          <th style={{ padding: '10px 8px', color: 'var(--text-muted)', fontWeight: 600 }}>Thời gian lưu</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {favoriteStats.fans.map((fan) => {
+                          const targetHref = fan.customerId
+                            ? `/customers/${fan.customerId}`
+                            : fan.agencyId
+                              ? `/agencies/${fan.agencyId}`
+                              : null;
+                          const typeLabel =
+                            fan.principalType === 'AGENCY'
+                              ? 'Đại lý'
+                              : fan.principalType === 'AGENCY_STAFF'
+                                ? 'Nhân viên ĐL'
+                                : 'Khách hàng';
+                          return (
+                            <tr key={`${fan.principalType}-${fan.principalId}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                              <td style={{ padding: '12px 8px', fontWeight: 600 }}>
+                                {targetHref ? (
+                                  <Link href={targetHref} style={{ color: 'var(--accent-light)', textDecoration: 'none' }}>
+                                    {fan.displayName}
+                                  </Link>
+                                ) : (
+                                  <span style={{ color: '#f8fafc' }}>{fan.displayName}</span>
+                                )}
+                              </td>
+                              <td style={{ padding: '12px 8px' }}>
+                                <span style={{
+                                  padding: '3px 10px', borderRadius: 999, fontSize: '0.78rem', fontWeight: 600,
+                                  background: fan.principalType === 'AGENCY' ? 'rgba(16,185,129,0.14)' : fan.principalType === 'AGENCY_STAFF' ? 'rgba(245,158,11,0.14)' : 'rgba(99,102,241,0.14)',
+                                  color: fan.principalType === 'AGENCY' ? '#34d399' : fan.principalType === 'AGENCY_STAFF' ? '#fbbf24' : 'var(--accent-light)',
+                                }}>
+                                  {typeLabel}
+                                </span>
+                              </td>
+                              <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>
+                                {fan.subLabel || '---'}
+                              </td>
+                              <td style={{ padding: '12px 8px', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                                {fan.favoritedAt ? new Date(fan.favoritedAt).toLocaleString('vi-VN') : '---'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
           </div>

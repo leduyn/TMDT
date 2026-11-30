@@ -39,16 +39,41 @@ export const productApi = {
       return [];
     }
   },
-  getByCategoryPaged: (categoryId: number, agencyId?: number, page: number = 0, size: number = 2, customerId?: number) => {
+  getPaged: (options: {
+    categoryId?: number;
+    brandId?: number;
+    search?: string;
+    tag?: string;
+    sortBy?: string;
+    agencyId?: number;
+    customerId?: number;
+    page?: number;
+    size?: number;
+  }) => {
+    const query: string[] = [];
+    query.push(`page=${options.page ?? 0}`);
+    query.push(`size=${options.size ?? 10}`);
+    if (options.categoryId) query.push(`categoryId=${options.categoryId}`);
+    if (options.brandId) query.push(`brandId=${options.brandId}`);
+    if (options.search?.trim()) query.push(`search=${encodeURIComponent(options.search.trim())}`);
+    if (options.tag?.trim()) query.push(`tag=${encodeURIComponent(options.tag.trim())}`);
+    if (options.sortBy) query.push(`sortBy=${encodeURIComponent(options.sortBy)}`);
+    if (options.agencyId) query.push(`agencyId=${options.agencyId}`);
+    if (options.customerId) query.push(`customerId=${options.customerId}`);
+    return fetchJSON<PageDTO<ProductDTO>>(`/api/products/page?${query.join('&')}`);
+  },
+  getByCategoryPaged: (categoryId: number, agencyId?: number, page: number = 0, size: number = 2, customerId?: number, sortBy?: string) => {
     let params = `?categoryId=${categoryId}&page=${page}&size=${size}`;
     if (agencyId) params += `&agencyId=${agencyId}`;
     if (customerId) params += `&customerId=${customerId}`;
+    if (sortBy) params += `&sortBy=${encodeURIComponent(sortBy)}`;
     return fetchJSON<PageDTO<ProductDTO>>(`/api/products/page${params}`);
   },
-  getByBrandPaged: (brandId: number, agencyId?: number, page: number = 0, size: number = 10, customerId?: number) => {
+  getByBrandPaged: (brandId: number, agencyId?: number, page: number = 0, size: number = 10, customerId?: number, sortBy?: string) => {
     let params = `?brandId=${brandId}&page=${page}&size=${size}`;
     if (agencyId) params += `&agencyId=${agencyId}`;
     if (customerId) params += `&customerId=${customerId}`;
+    if (sortBy) params += `&sortBy=${encodeURIComponent(sortBy)}`;
     return fetchJSON<PageDTO<ProductDTO>>(`/api/products/page${params}`);
   },
   getById: (id: number, agencyId?: number, customerId?: number) => {

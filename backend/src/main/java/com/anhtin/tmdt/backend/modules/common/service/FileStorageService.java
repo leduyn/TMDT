@@ -19,6 +19,12 @@ public class FileStorageService {
             "image/jpeg", "image/png", "image/gif", "image/webp", "image/jpg"
     );
 
+    private static final Set<String> ALLOWED_VIDEO_TYPES = Set.of(
+            "video/mp4", "video/webm", "video/quicktime", "video/x-m4v"
+    );
+
+    public record StoredMediaResult(String url, String mediaType) {}
+
     @Value("${file.upload-dir}")
     private String uploadDir;
 
@@ -38,6 +44,25 @@ public class FileStorageService {
         return storeFile(file, null);
     }
 
+    public StoredMediaResult storeMediaFile(MultipartFile file, String subfolder) {
+        if (file.isEmpty()) {
+            throw new RuntimeException("File trống, vui lòng chọn file ảnh hoặc video.");
+        }
+
+        String contentType = file.getContentType();
+        String mediaType;
+        if (contentType != null && ALLOWED_TYPES.contains(contentType)) {
+            mediaType = "IMAGE";
+        } else if (contentType != null && ALLOWED_VIDEO_TYPES.contains(contentType)) {
+            mediaType = "VIDEO";
+        } else {
+            throw new RuntimeException("Định dạng không được hỗ trợ. Ảnh: JPG, PNG, GIF, WEBP. Video: MP4, WEBM, MOV.");
+        }
+
+        String url = saveToDisk(file, subfolder);
+        return new StoredMediaResult(url, mediaType);
+    }
+
     public String storeFile(MultipartFile file, String subfolder) {
         if (file.isEmpty()) {
             throw new RuntimeException("File trống, vui lòng chọn file hình ảnh.");
@@ -47,6 +72,11 @@ public class FileStorageService {
         if (contentType == null || !ALLOWED_TYPES.contains(contentType)) {
             throw new RuntimeException("Định dạng không được hỗ trợ. Chỉ chấp nhận: JPG, PNG, GIF, WEBP.");
         }
+
+        return saveToDisk(file, subfolder);
+    }
+
+    private String saveToDisk(MultipartFile file, String subfolder) {
 
         String filename = file.getOriginalFilename();
         if (filename == null) filename = "image";

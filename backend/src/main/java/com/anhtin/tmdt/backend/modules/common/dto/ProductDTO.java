@@ -66,6 +66,12 @@ public class ProductDTO {
     private String feature1;
     private String feature2;
 
+    private Double averageRating;
+    private Integer reviewCount;
+    private Integer favoriteCount;
+    private Boolean favorited;
+    private Boolean commissionEligible;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getName() { return name; }
@@ -142,6 +148,16 @@ public class ProductDTO {
     public void setFeature1(String feature1) { this.feature1 = feature1; }
     public String getFeature2() { return feature2; }
     public void setFeature2(String feature2) { this.feature2 = feature2; }
+    public Double getAverageRating() { return averageRating; }
+    public void setAverageRating(Double averageRating) { this.averageRating = averageRating; }
+    public Integer getReviewCount() { return reviewCount; }
+    public void setReviewCount(Integer reviewCount) { this.reviewCount = reviewCount; }
+    public Integer getFavoriteCount() { return favoriteCount; }
+    public void setFavoriteCount(Integer favoriteCount) { this.favoriteCount = favoriteCount; }
+    public Boolean getFavorited() { return favorited; }
+    public void setFavorited(Boolean favorited) { this.favorited = favorited; }
+    public Boolean getCommissionEligible() { return commissionEligible; }
+    public void setCommissionEligible(Boolean commissionEligible) { this.commissionEligible = commissionEligible; }
     
     public BrandDTO getBrand() { return brand; }
 
@@ -174,6 +190,11 @@ public class ProductDTO {
         this.specification = product.getSpecification();
         this.feature1 = product.getFeature1();
         this.feature2 = product.getFeature2();
+        this.averageRating = product.getAverageRating() != null ? product.getAverageRating() : 0.0;
+        this.reviewCount = product.getReviewCount() != null ? product.getReviewCount() : 0;
+        this.favoriteCount = product.getFavoriteCount() != null ? product.getFavoriteCount() : 0;
+        this.favorited = false;
+        this.commissionEligible = product.getCommissionEligible();
         if (product.getCategory() != null) {
             this.categoryId = product.getCategory().getId();
             this.categoryName = product.getCategory().getName();

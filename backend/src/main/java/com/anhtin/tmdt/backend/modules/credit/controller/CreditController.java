@@ -76,14 +76,15 @@ public class CreditController {
     @GetMapping("/agents/{agencyId}/detail")
     @PreAuthorize("hasRole('COMPANY') or hasRole('AGENCY')")
     public ResponseEntity<CreditDetailResponse> getCreditDetail(@PathVariable Long agencyId) {
+        try {
+            agencyDebtService.recalculateDebts(agencyId);
+        } catch (Exception e) {
+            // Continue if recalculation encounters issue
+        }
         AgentCredit credit = agentCreditRepository.findByAgencyId(agencyId).orElse(null);
 
         if (credit == null) {
-            agencyDebtService.recalculateDebts(agencyId);
-            credit = agentCreditRepository.findByAgencyId(agencyId).orElse(null);
-            if (credit == null) {
-                return ResponseEntity.ok(CreditDetailResponse.empty(agencyId));
-            }
+            return ResponseEntity.ok(CreditDetailResponse.empty(agencyId));
         }
 
         List<OverdueDebt> debts = overdueDebtRepository
@@ -113,7 +114,15 @@ public class CreditController {
                 .findTopByAgencyIdAndStatusOrderByCreatedAtDesc(agencyId, DepositContract.DepositContractStatus.ACTIVE)
                 .orElse(null);
 
-        return ResponseEntity.ok(CreditDetailResponse.from(credit, debts, ledger, orderReceiverTypes, assignments, depositContract));
+        double pendingOrdersAmount = creditService.calculatePendingOrdersAmount(agencyId, null);
+        double totalDepositedAmount = creditService.calculateTotalDepositedAmount(agencyId);
+
+        return ResponseEntity.ok(CreditDetailResponse.from(credit, debts, ledger, orderReceiverTypes, assignments, depositContract, pendingOrdersAmount, totalDepositedAmount));
+    }
+
+    @GetMapping("/agents/{agencyId}/breakdown")
+    public ResponseEntity<?> getCreditBreakdown(@PathVariable Long agencyId) {
+        return ResponseEntity.ok(creditService.getCreditBreakdown(agencyId));
     }
 
     // ── Cập nhật hạn mức tín dụng (chỉ COMPANY) ────────────────────────────

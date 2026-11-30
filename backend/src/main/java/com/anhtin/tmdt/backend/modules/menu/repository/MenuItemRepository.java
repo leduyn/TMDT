@@ -12,6 +12,8 @@ import java.util.List;
 @Repository
 public interface MenuItemRepository extends JpaRepository<MenuItem, Long> {
     List<MenuItem> findByMenuIdAndParentIsNullOrderBySortOrderAsc(Long menuId);
+    boolean existsByUrl(String url);
+    boolean existsByMenuIdAndUrl(Long menuId, String url);
 
     @Modifying
     @Query("DELETE FROM MenuItem m WHERE m.menu.id = :menuId")

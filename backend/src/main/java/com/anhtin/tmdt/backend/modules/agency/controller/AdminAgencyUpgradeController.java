@@ -22,36 +22,47 @@ public class AdminAgencyUpgradeController {
     private AgencyService agencyService;
 
     @GetMapping("/upgrade-requests")
-    @PreAuthorize("hasRole('COMPANY')")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
     public List<Map<String, Object>> getUpgradeRequests() {
         return agencyService.getUpgradeRequests();
     }
 
     @PutMapping("/{historyId}/approve-upgrade")
-    @PreAuthorize("hasRole('COMPANY')")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
     public ResponseEntity<?> approveUpgrade(
             @PathVariable Long historyId,
             @RequestBody ApproveUpgradeRequest request) {
         try {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
             UserDetailsImpl user = (UserDetailsImpl) auth.getPrincipal();
-            agencyService.approveUpgrade(historyId, request, user.getId(), user.getUsername());
-            return ResponseEntity.ok(Map.of("message", request.isApproved()
-                    ? "Đã duyệt nâng cấp lên khách sỉ"
-                    : "Đã từ chối yêu cầu nâng cấp"));
+            Map<String, Object> res = agencyService.approveUpgrade(historyId, request, user.getId(), user.getUsername());
+            return ResponseEntity.ok(res);
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{agencyId}/offset-guarantee-all")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
+    public ResponseEntity<?> offsetGuaranteeAll(@PathVariable Long agencyId) {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            UserDetailsImpl user = (UserDetailsImpl) auth.getPrincipal();
+            Map<String, Object> res = agencyService.offsetGuaranteeForAgency(agencyId, user.getUsername());
+            return ResponseEntity.ok(res);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
     }
 
     @GetMapping("/retail")
-    @PreAuthorize("hasRole('COMPANY')")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
     public List<AgencyDTO> getRetailAgencies() {
         return agencyService.getRetailAgencies();
     }
 
     @PostMapping("/{agencyId}/direct-upgrade")
-    @PreAuthorize("hasRole('COMPANY')")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
     public ResponseEntity<?> directUpgrade(@PathVariable Long agencyId) {
         try {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -64,19 +75,19 @@ public class AdminAgencyUpgradeController {
     }
 
     @GetMapping("/wholesale")
-    @PreAuthorize("hasRole('COMPANY')")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
     public List<AgencyDTO> getWholesaleAgencies() {
         return agencyService.getWholesaleAgencies();
     }
 
     @PostMapping("/{agencyId}/direct-downgrade")
-    @PreAuthorize("hasRole('COMPANY')")
+    @PreAuthorize("hasAnyRole('COMPANY', 'ADMIN')")
     public ResponseEntity<?> directDowngrade(@PathVariable Long agencyId) {
         try {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
             UserDetailsImpl user = (UserDetailsImpl) auth.getPrincipal();
             agencyService.directDowngrade(agencyId, user.getId(), user.getUsername());
-            return ResponseEntity.ok(Map.of("message", "Đã chuyển về khách lẻ"));
+            return ResponseEntity.ok(Map.of("message", "Đã cấn trừ Tiền bảo lãnh và chuyển về khách lẻ"));
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }

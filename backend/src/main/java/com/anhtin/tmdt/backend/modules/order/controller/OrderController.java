@@ -22,6 +22,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
+import com.anhtin.tmdt.backend.modules.order.entity.Order;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
@@ -64,22 +66,43 @@ public class OrderController {
     public ResponseEntity<?> createOrder(@RequestBody OrderRequest request, Authentication authentication) {
         try {
             Long userId = resolveUserId(authentication);
-            if (userId == null) throw new RuntimeException("User ID not found");
-            orderService.createOrder(request.getCustomerId(), userId, request);
-            return ResponseEntity.ok(new MessageResponse("Order placed successfully"));
+            Long authAgencyId = resolveAgencyId(authentication);
+            if (userId == null && authAgencyId == null) throw new RuntimeException("User ID not found");
+
+            Order order;
+            if (authAgencyId != null || (authentication != null && authentication.getPrincipal() instanceof AgencyUserDetails)) {
+                if (!AgencyAccessUtils.canCreateOrder(authentication)) {
+                    throw new RuntimeException("Không có quyền tạo đơn hàng");
+                }
+                order = orderService.createOrderByAgency(userId, authAgencyId, request);
+            } else if (request.getAgencyId() != null) {
+                order = orderService.createOrderByEmployee(userId, request);
+            } else {
+                order = orderService.createOrder(request.getCustomerId(), userId, request);
+            }
+
+            return ResponseEntity.ok(Map.of(
+                "message", "Order placed successfully",
+                "orderId", order.getId(),
+                "orderCode", order.getOrderCode() != null ? order.getOrderCode() : String.valueOf(order.getId())
+            ));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
         }
     }
 
-    @PostMapping("/by-employee")
+    @PostMapping({"/by-employee", "/employee-create"})
     @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
     public ResponseEntity<?> createOrderByEmployee(@RequestBody OrderRequest request, Authentication authentication) {
         try {
             Long userId = resolveUserId(authentication);
             if (userId == null) throw new RuntimeException("User ID not found");
-            orderService.createOrderByEmployee(userId, request);
-            return ResponseEntity.ok(new MessageResponse("Order placed successfully by employee"));
+            Order order = orderService.createOrderByEmployee(userId, request);
+            return ResponseEntity.ok(Map.of(
+                "message", "Order placed successfully by employee",
+                "orderId", order.getId(),
+                "orderCode", order.getOrderCode() != null ? order.getOrderCode() : String.valueOf(order.getId())
+            ));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
         }
@@ -97,8 +120,12 @@ public class OrderController {
             if (authAgencyId == null && userId == null) {
                 throw new RuntimeException("User ID not found");
             }
-            orderService.createOrderByAgency(userId, authAgencyId, request);
-            return ResponseEntity.ok(new MessageResponse("Order placed successfully"));
+            Order order = orderService.createOrderByAgency(userId, authAgencyId, request);
+            return ResponseEntity.ok(Map.of(
+                "message", "Order placed successfully",
+                "orderId", order.getId(),
+                "orderCode", order.getOrderCode() != null ? order.getOrderCode() : String.valueOf(order.getId())
+            ));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
         }
@@ -242,6 +269,185 @@ public class OrderController {
         try {
             orderService.confirmPayment(id);
             return ResponseEntity.ok(new MessageResponse("Xác nhận thanh toán thành công"));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    // --- V10 Workflow Action Endpoints ---
+
+    @PostMapping("/{id}/confirm-draft")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('AGENCY')")
+    public ResponseEntity<?> confirmDraftOrder(@PathVariable Long id, Authentication authentication) {
+        try {
+            User user = resolveUser(authentication);
+            OrderDTO dto = orderService.confirmDraftOrder(id, user);
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/request-approval")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('AGENCY')")
+    public ResponseEntity<?> requestApproval(
+            @PathVariable Long id,
+            @RequestBody(required = false) StatusUpdateRequest req,
+            Authentication authentication
+    ) {
+        try {
+            User user = resolveUser(authentication);
+            String note = req != null ? req.getNote() : "Yêu cầu duyệt đơn hàng";
+            OrderDTO dto = orderService.requestApproval(id, user, note);
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/approve")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> approveOrder(
+            @PathVariable Long id,
+            @RequestBody(required = false) StatusUpdateRequest req,
+            Authentication authentication
+    ) {
+        try {
+            User user = resolveUser(authentication);
+            String note = req != null ? req.getNote() : "Duyệt đơn hàng";
+            OrderDTO dto = orderService.approveOrder(id, user, note);
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/reject")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> rejectApproval(
+            @PathVariable Long id,
+            @RequestBody(required = false) StatusUpdateRequest req,
+            Authentication authentication
+    ) {
+        try {
+            User user = resolveUser(authentication);
+            String reason = req != null ? req.getNote() : "Từ chối duyệt";
+            OrderDTO dto = orderService.rejectApproval(id, user, reason);
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/confirm-app-pending")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> confirmAppPendingOrder(@PathVariable Long id, Authentication authentication) {
+        try {
+            User user = resolveUser(authentication);
+            OrderDTO dto = orderService.confirmAppPendingOrder(id, user);
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/notify-transfer")
+    @PreAuthorize("hasRole('CUSTOMER') or hasRole('AGENCY') or hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> notifyTransfer(
+            @PathVariable Long id,
+            @RequestBody(required = false) java.util.Map<String, Object> req
+    ) {
+        try {
+            Double amount = null;
+            String note = null;
+            if (req != null) {
+                if (req.get("amount") != null) {
+                    amount = Double.valueOf(req.get("amount").toString());
+                }
+                if (req.get("note") != null) {
+                    note = req.get("note").toString();
+                }
+            }
+            OrderDTO dto = orderService.notifyTransfer(id, amount, note);
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/record-payment")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> recordOrderPayment(
+            @PathVariable Long id,
+            @RequestBody(required = false) java.util.Map<String, Object> req,
+            Authentication authentication
+    ) {
+        try {
+            User user = resolveUser(authentication);
+            Double amount = null;
+            String note = null;
+            if (req != null) {
+                if (req.get("amount") != null) {
+                    amount = Double.valueOf(req.get("amount").toString());
+                }
+                if (req.get("note") != null) {
+                    note = req.get("note").toString();
+                }
+            }
+            OrderDTO dto = orderService.recordOrderPayment(id, amount, note, user);
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/confirm-packing")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> confirmPacking(@PathVariable Long id, Authentication authentication) {
+        try {
+            User user = resolveUser(authentication);
+            OrderDTO dto = orderService.updateOrderStatus(id, "PACKING", user, "Xác nhận soạn hàng");
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/confirm-delivering")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> confirmDelivering(@PathVariable Long id, Authentication authentication) {
+        try {
+            User user = resolveUser(authentication);
+            OrderDTO dto = orderService.updateOrderStatus(id, "DELIVERING", user, "Xác nhận đang giao hàng (Ghi nhận công nợ)");
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/confirm-delivered")
+    @PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> confirmDelivered(@PathVariable Long id, Authentication authentication) {
+        try {
+            User user = resolveUser(authentication);
+            OrderDTO dto = orderService.updateOrderStatus(id, "DELIVERED", user, "Xác nhận đã giao hàng");
+            return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/{id}/cancel-app")
+    @PreAuthorize("hasRole('CUSTOMER') or hasRole('AGENCY') or hasRole('COMPANY') or hasRole('ADMIN')")
+    public ResponseEntity<?> cancelOrderByApp(
+            @PathVariable Long id,
+            @RequestBody(required = false) java.util.Map<String, String> body,
+            Authentication authentication
+    ) {
+        try {
+            User user = authentication != null ? resolveUser(authentication) : null;
+            String reason = body != null ? body.get("reason") : "Hủy đơn từ ứng dụng";
+            return ResponseEntity.ok(orderService.cancelOrderByApp(id, reason, user));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
         }

@@ -20,7 +20,7 @@ public class AgencyDebtController {
     private AgencyDebtService agencyDebtService;
     
     @GetMapping
-    @PreAuthorize("hasAnyRole('COMPANY', 'AGENCY')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPANY', 'AGENCY')")
     public ResponseEntity<List<AgencyDebtDTO>> getAllDebts() {
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         if (auth.getPrincipal() instanceof com.anhtin.tmdt.backend.security.services.UserDetailsImpl) {
@@ -40,7 +40,7 @@ public class AgencyDebtController {
     }
 
     @GetMapping("/agency/{agencyId}")
-    @PreAuthorize("hasAnyRole('COMPANY', 'AGENCY')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPANY', 'AGENCY')")
     public ResponseEntity<List<AgencyDebtDTO>> getDebtsByAgency(@PathVariable Long agencyId) {
         // Security check: Agencies can only view their own debts
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
@@ -60,8 +60,18 @@ public class AgencyDebtController {
         return ResponseEntity.ok(dtos);
     }
 
+    @GetMapping("/customer/{customerId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPANY', 'AGENCY')")
+    public ResponseEntity<List<AgencyDebtDTO>> getDebtsByCustomer(@PathVariable Long customerId) {
+        List<AgencyDebt> debts = agencyDebtService.getDebtsByCustomer(customerId);
+        List<AgencyDebtDTO> dtos = debts.stream()
+                .map(AgencyDebtDTO::fromEntity)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(dtos);
+    }
+
     @GetMapping("/order/{orderId}")
-    @PreAuthorize("hasAnyRole('COMPANY', 'AGENCY')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPANY', 'AGENCY')")
     public ResponseEntity<List<AgencyDebtDTO>> getDebtsByOrder(@PathVariable Long orderId) {
         List<AgencyDebt> debts = agencyDebtService.getDebtsByOrder(orderId);
         List<AgencyDebtDTO> dtos = debts.stream()

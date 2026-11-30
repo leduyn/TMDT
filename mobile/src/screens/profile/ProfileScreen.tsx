@@ -8,10 +8,15 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../context/AuthContext';
 import { useBuyer } from '../../context/BuyerContext';
+import { useFavorites } from '../../context/FavoritesContext';
 import { userApi } from '../../api/auth';
 import { agencyApi, type AgencyDTO } from '../../api/agency';
 import { uploadApi } from '../../api/upload';
 import { upgradeApi } from '../../api/upgrade';
+import { loyaltyApi } from '../../api/loyalty';
+import { agencyRebateApi } from '../../api/rebate';
+import type { GamificationProfileDTO } from '../../types/loyalty';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
 import { resolveImageUrl } from '../../utils';
@@ -19,8 +24,9 @@ import type { UserDTO } from '../../types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export function ProfileScreen({ navigation }: any) {
-  const { user, logout, userRole, isStaff } = useAuth();
+  const { user, logout, userRole, isStaff, agencyId, agencyType: authAgencyType, syncAgencyType } = useAuth();
   const { selectedCustomer } = useBuyer();
+  const { favoriteCount } = useFavorites();
   const [profile, setProfile] = useState<UserDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -31,13 +37,47 @@ export function ProfileScreen({ navigation }: any) {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [upgradeLoading, setUpgradeLoading] = useState(false);
+  const [loyaltyProfile, setLoyaltyProfile] = useState<GamificationProfileDTO | null>(null);
+  const [rebateEstimatedTotal, setRebateEstimatedTotal] = useState<number>(0);
+
+  const isAgencyUser =
+    userRole === 'ROLE_AGENCY' ||
+    userRole === 'AGENCY' ||
+    Boolean(agencyId || user?.agencyId || profile?.agencyId);
+  const effectiveAgencyType = (agencyType || authAgencyType || 'RETAIL').toUpperCase();
 
   useFocusEffect(
     useCallback(() => {
       loadProfile();
       loadUpgradeStatus();
-    }, [])
+      loadLoyalty();
+      loadRebates();
+    }, [user?.agencyId])
   );
+
+  const loadRebates = async () => {
+    const aid =
+      user?.agencyId ||
+      (profile?.agencyId ?? null) ||
+      (profile?.agencyIds?.[0] ? Number(profile.agencyIds[0]) : null);
+    try {
+      const list = await agencyRebateApi.getMyRebates(aid ?? undefined);
+      const total = (list || []).reduce((acc, item) => acc + (item.estimatedRebateAmount || 0), 0);
+      setRebateEstimatedTotal(total);
+    } catch { }
+  };
+
+  const loadLoyalty = async () => {
+    const aid =
+      user?.agencyId ||
+      (profile?.agencyId ?? null) ||
+      (profile?.agencyIds?.[0] ? Number(profile.agencyIds[0]) : null) ||
+      1;
+    try {
+      const data = await loyaltyApi.getProfile(aid);
+      setLoyaltyProfile(data);
+    } catch { }
+  };
 
   const loadProfile = async () => {
     if (!user) { setLoading(false); return; }
@@ -54,6 +94,9 @@ export function ProfileScreen({ navigation }: any) {
       const data = await upgradeApi.getUpgradeStatus();
       setAgencyType(data.type);
       setUpgradeStatus(data.upgradeStatus);
+      if (data.type && data.type !== authAgencyType) {
+        await syncAgencyType(data.type);
+      }
     } catch { }
   };
 
@@ -99,8 +142,8 @@ export function ProfileScreen({ navigation }: any) {
     setSaving(true);
     try {
       const { url } = await uploadApi.uploadAvatar(result.assets[0].uri, result.assets[0].mimeType);
-      const aid = profile?.agencyId || user?.agencyId;
-      if (userRole === 'ROLE_AGENCY' && aid) {
+      const aid = profile?.agencyId || user?.agencyId || agencyId;
+      if (isAgencyUser && aid) {
         await agencyApi.update(aid, { avatarUrl: url });
       } else {
         await userApi.updateProfile({ avatarUrl: url });
@@ -129,7 +172,7 @@ export function ProfileScreen({ navigation }: any) {
     { label: 'Tên đăng nhập', value: profile?.username || user?.username },
     { label: 'Email', value: profile?.email || user?.email },
     { label: 'Số điện thoại', value: profile?.phone },
-    { label: 'Vai trò', value: userRole === 'COMPANY' ? 'Quản trị viên' : userRole === 'ROLE_AGENCY' ? 'Đại lý' : 'Khách hàng' },
+    { label: 'Vai trò', value: userRole === 'COMPANY' || userRole === 'ROLE_COMPANY' ? 'Quản trị viên' : isAgencyUser ? (effectiveAgencyType === 'WHOLESALE' ? 'Đại lý (Khách sỉ)' : 'Đại lý (Khách lẻ)') : 'Khách hàng' },
     { label: 'Tên hiển thị', value: profile?.displayName },
     { label: 'Tên tổ chức', value: profile?.organizationName },
     { label: 'Mã số thuế', value: profile?.taxCode },
@@ -171,8 +214,228 @@ export function ProfileScreen({ navigation }: any) {
           </TouchableOpacity>
           <Text style={styles.name}>{profile?.username || user?.username}</Text>
           <Text style={styles.role}>
-            {userRole === 'ADMIN' ? 'Quản trị viên' : userRole === 'ROLE_AGENCY' ? 'Đại lý' : 'Khách hàng'}
+            {userRole === 'ADMIN' || userRole === 'COMPANY' || userRole === 'ROLE_COMPANY'
+              ? 'Quản trị viên'
+              : isAgencyUser
+              ? effectiveAgencyType === 'WHOLESALE'
+                ? 'Đại lý • Khách sỉ'
+                : 'Đại lý • Khách lẻ'
+              : 'Khách hàng'}
           </Text>
+        </View>
+
+        {loyaltyProfile && (
+          <TouchableOpacity
+            style={styles.loyaltyCardShortcut}
+            onPress={() => navigation.navigate('Loyalty')}
+            activeOpacity={0.88}
+          >
+            <LinearGradient
+              colors={
+                loyaltyProfile.levelNumber === 4
+                  ? ['#2563EB', '#1E1B4B']
+                  : loyaltyProfile.levelNumber === 3
+                  ? ['#D97706', '#78350F']
+                  : loyaltyProfile.levelNumber === 2
+                  ? ['#475569', '#1E293B']
+                  : ['#5C3D28', '#2C1D11']
+              }
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.loyaltyCardGradient}
+            >
+              <View style={styles.loyaltyCardLeft}>
+                <View style={styles.loyaltyTierTag}>
+                  <Text style={styles.loyaltyEmoji}>
+                    {loyaltyProfile.levelNumber === 4 ? '💎' : loyaltyProfile.levelNumber === 3 ? '🥇' : loyaltyProfile.levelNumber === 2 ? '🥈' : '🥉'}
+                  </Text>
+                  <Text style={styles.loyaltyTierName}>{loyaltyProfile.levelName}</Text>
+                  <View style={styles.loyaltyRankBadge}>
+                    <Text style={styles.loyaltyRankBadgeText}>
+                      Hạng #{loyaltyProfile.ranking || 1}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.loyaltyPointsVal}>
+                  {loyaltyProfile.pointsBalance.toLocaleString('vi-VN')}{' '}
+                  <Text style={styles.loyaltyPtsUnit}>PTS</Text>
+                </Text>
+              </View>
+              <View style={styles.loyaltyCardRight}>
+                <View style={styles.loyaltyDetailBtn}>
+                  <Text style={styles.loyaltyDetailBtnText}>Chi tiết</Text>
+                  <Ionicons name="chevron-forward" size={14} color={Colors.white} />
+                </View>
+              </View>
+            </LinearGradient>
+          </TouchableOpacity>
+        )}
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Đơn hàng & Tiện ích</Text>
+          <TouchableOpacity
+            style={styles.favoriteShortcutRow}
+            onPress={() => navigation.navigate('OrderTracking')}
+            activeOpacity={0.75}
+          >
+            <View style={styles.favoriteShortcutLeft}>
+              <View style={[styles.favoriteIconBox, { backgroundColor: '#ECFDF5' }]}>
+                <Ionicons name="cube-outline" size={20} color="#059669" />
+              </View>
+              <View>
+                <Text style={styles.favoriteShortcutTitle}>Đơn hàng của tôi</Text>
+                <Text style={styles.favoriteShortcutSub}>Theo dõi tiến trình & lịch sử đơn hàng</Text>
+              </View>
+            </View>
+            <View style={styles.favoriteShortcutRight}>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.favoriteShortcutRow, { marginTop: 10 }]}
+            onPress={() => navigation.navigate('FavoriteProducts')}
+            activeOpacity={0.75}
+          >
+            <View style={styles.favoriteShortcutLeft}>
+              <View style={styles.favoriteIconBox}>
+                <Ionicons name="heart" size={20} color="#e11d48" />
+              </View>
+              <View>
+                <Text style={styles.favoriteShortcutTitle}>Sản phẩm yêu thích</Text>
+                <Text style={styles.favoriteShortcutSub}>Xem nhanh danh sách sản phẩm đã lưu</Text>
+              </View>
+            </View>
+            <View style={styles.favoriteShortcutRight}>
+              {favoriteCount > 0 && (
+                <View style={styles.favoriteCountPill}>
+                  <Text style={styles.favoriteCountPillText}>{favoriteCount}</Text>
+                </View>
+              )}
+              <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.favoriteShortcutRow, { marginTop: 10 }]}
+            onPress={() => navigation.navigate('MainTabs', { screen: 'Debt' } as any)}
+            activeOpacity={0.75}
+          >
+            <View style={styles.favoriteShortcutLeft}>
+              <View style={[styles.favoriteIconBox, { backgroundColor: '#EFF6FF' }]}>
+                <Ionicons name="wallet-outline" size={20} color="#2563EB" />
+              </View>
+              <View>
+                <Text style={styles.favoriteShortcutTitle}>Công nợ & Tín dụng</Text>
+                <Text style={styles.favoriteShortcutSub}>Hạn mức, hóa đơn & thanh toán VietQR</Text>
+              </View>
+            </View>
+            <View style={styles.favoriteShortcutRight}>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.favoriteShortcutRow, { marginTop: 10 }]}
+            onPress={() => navigation.navigate('AgencyRebate')}
+            activeOpacity={0.75}
+          >
+            <View style={styles.favoriteShortcutLeft}>
+              <View style={[styles.favoriteIconBox, { backgroundColor: '#FFF7ED' }]}>
+                <Ionicons name="trending-up-outline" size={20} color="#EA580C" />
+              </View>
+              <View>
+                <Text style={styles.favoriteShortcutTitle}>Chiết khấu Doanh số</Text>
+                <Text style={styles.favoriteShortcutSub}>
+                  {rebateEstimatedTotal > 0
+                    ? `Ước tính: ${Math.round(rebateEstimatedTotal).toLocaleString('vi-VN')} đ`
+                    : 'Theo dõi mốc thưởng bậc thang & cấn trừ nợ'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.favoriteShortcutRight}>
+              {rebateEstimatedTotal > 0 ? (
+                <View style={styles.loyaltyPill}>
+                  <Text style={styles.loyaltyPillText}>
+                    {`${Math.round(rebateEstimatedTotal).toLocaleString('vi-VN')}đ`}
+                  </Text>
+                </View>
+              ) : null}
+              <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.favoriteShortcutRow, { marginTop: 10 }]}
+            onPress={() => navigation.navigate('Loyalty')}
+            activeOpacity={0.75}
+          >
+            <View style={styles.favoriteShortcutLeft}>
+              <View style={[styles.favoriteIconBox, { backgroundColor: '#FEF3C7' }]}>
+                <Ionicons name="ribbon-outline" size={20} color="#D97706" />
+              </View>
+              <View>
+                <Text style={styles.favoriteShortcutTitle}>Hội viên & Điểm thưởng</Text>
+                <Text style={styles.favoriteShortcutSub}>
+                  {loyaltyProfile
+                    ? `${loyaltyProfile.levelName} • ${loyaltyProfile.pointsBalance.toLocaleString('vi-VN')} PTS`
+                    : 'Tích điểm, thăng hạng & bảng xếp hạng thi đua'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.favoriteShortcutRight}>
+              {loyaltyProfile && (
+                <View style={styles.loyaltyPill}>
+                  <Text style={styles.loyaltyPillText}>
+                    {loyaltyProfile.pointsBalance.toLocaleString('vi-VN')} PTS
+                  </Text>
+                </View>
+              )}
+              <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+            </View>
+          </TouchableOpacity>
+
+          {isAgencyUser && !isStaff ? (
+            <TouchableOpacity
+              style={[styles.favoriteShortcutRow, { marginTop: 10 }]}
+              onPress={() => navigation.navigate('AccountTypeSwitch')}
+              activeOpacity={0.75}
+            >
+              <View style={styles.favoriteShortcutLeft}>
+                <View style={[styles.favoriteIconBox, { backgroundColor: effectiveAgencyType === 'WHOLESALE' ? '#FEF3C7' : '#E0F2FE' }]}>
+                  <Ionicons
+                    name="swap-vertical-outline"
+                    size={20}
+                    color={effectiveAgencyType === 'WHOLESALE' ? '#D97706' : '#0284C7'}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.favoriteShortcutTitle}>
+                    {effectiveAgencyType === 'WHOLESALE'
+                      ? 'Chuyển đổi Khách sỉ → Khách lẻ'
+                      : 'Nâng cấp Khách lẻ → Khách sỉ'}
+                  </Text>
+                  <Text style={styles.favoriteShortcutSub}>
+                    {upgradeStatus === 'PENDING'
+                      ? 'Đang có yêu cầu chuyển đổi chờ Công ty duyệt'
+                      : upgradeStatus === 'REJECTED'
+                      ? 'Yêu cầu gần nhất bị từ chối • Xem lý do & gửi lại'
+                      : effectiveAgencyType === 'WHOLESALE'
+                      ? 'Cấn trừ Tiền bảo lãnh & gửi yêu cầu về Khách lẻ'
+                      : 'Gửi yêu cầu lên Khách sỉ để hưởng giá sỉ & công nợ'}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.favoriteShortcutRight}>
+                {upgradeStatus === 'PENDING' ? (
+                  <View style={styles.loyaltyPill}>
+                    <Text style={styles.loyaltyPillText}>Chờ duyệt</Text>
+                  </View>
+                ) : null}
+                <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+              </View>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         <View style={styles.section}>
@@ -198,7 +461,7 @@ export function ProfileScreen({ navigation }: any) {
           )}
         </View>
 
-        {userRole === 'ROLE_AGENCY' && !isStaff && (
+        {isAgencyUser && !isStaff && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Quản lý tài khoản nhân viên</Text>
             <Text style={styles.noData}>Tạo và phân quyền tài khoản cho nhân viên của đại lý.</Text>
@@ -213,7 +476,7 @@ export function ProfileScreen({ navigation }: any) {
           </View>
         )}
 
-        {userRole === 'ROLE_AGENCY' && agencyType === 'WHOLESALE' && (
+        {isAgencyUser && effectiveAgencyType === 'WHOLESALE' && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Người mua</Text>
             <Text style={styles.noData} numberOfLines={2}>
@@ -231,30 +494,6 @@ export function ProfileScreen({ navigation }: any) {
                 {selectedCustomer ? 'Đổi người mua' : 'Chọn người mua'}
               </Text>
             </TouchableOpacity>
-          </View>
-        )}
-
-        {userRole === 'ROLE_AGENCY' && agencyType === 'RETAIL' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Nâng cấp tài khoản</Text>
-            {upgradeStatus === 'NONE' && (
-              <TouchableOpacity style={styles.upgradeBtn} onPress={openUpgradeModal}>
-                <Ionicons name="arrow-up-circle-outline" size={20} color={Colors.white} />
-                <Text style={styles.upgradeBtnText}>Yêu cầu nâng cấp lên Bán buôn</Text>
-              </TouchableOpacity>
-            )}
-            {upgradeStatus === 'PENDING' && (
-              <View style={styles.pendingBox}>
-                <Ionicons name="time-outline" size={20} color={Colors.warning} />
-                <Text style={styles.pendingText}>Đang chờ xét duyệt</Text>
-              </View>
-            )}
-            {upgradeStatus === 'REJECTED' && (
-              <View style={styles.rejectedBox}>
-                <Ionicons name="close-circle-outline" size={20} color={Colors.error} />
-                <Text style={styles.rejectedText}>Yêu cầu đã bị từ chối</Text>
-              </View>
-            )}
           </View>
         )}
 
@@ -404,6 +643,139 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: FontSize.md, fontWeight: FontWeight.semibold, color: Colors.textPrimary, maxWidth: '55%', textAlign: 'right' },
   agencyName: { fontSize: FontSize.md, color: Colors.textPrimary, marginBottom: Spacing.xs },
   noData: { fontSize: FontSize.sm, color: Colors.textTertiary },
+  favoriteShortcutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  favoriteShortcutLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    flex: 1,
+  },
+  favoriteIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFF1F2',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  favoriteShortcutTitle: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textPrimary,
+  },
+  favoriteShortcutSub: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  favoriteShortcutRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  favoriteCountPill: {
+    backgroundColor: '#e11d48',
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  favoriteCountPillText: {
+    color: Colors.white,
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.bold,
+  },
+  loyaltyCardShortcut: {
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    overflow: 'hidden',
+    ...Shadow.sm,
+  },
+  loyaltyCardGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+  },
+  loyaltyCardLeft: {
+    flex: 1,
+  },
+  loyaltyTierTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  loyaltyEmoji: {
+    fontSize: 16,
+    marginRight: 4,
+  },
+  loyaltyTierName: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.bold,
+    color: 'rgba(255, 255, 255, 0.9)',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  loyaltyPointsVal: {
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.extrabold,
+    color: Colors.white,
+  },
+  loyaltyPtsUnit: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.bold,
+    color: 'rgba(255, 255, 255, 0.75)',
+  },
+  loyaltyCardRight: {
+    alignItems: 'flex-end',
+  },
+  loyaltyDetailBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+  },
+  loyaltyDetailBtnText: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.bold,
+    color: Colors.white,
+    marginRight: 2,
+  },
+  loyaltyRankBadge: {
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.full,
+    marginLeft: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(253, 224, 71, 0.4)',
+  },
+  loyaltyRankBadgeText: {
+    color: '#FDE047',
+    fontSize: 10,
+    fontWeight: FontWeight.bold,
+  },
+  loyaltyPill: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  loyaltyPillText: {
+    color: '#B45309',
+    fontSize: 11,
+    fontWeight: FontWeight.bold,
+  },
   logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',

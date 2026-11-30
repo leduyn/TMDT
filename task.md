@@ -1,9 +1,36 @@
-- `[x]` 1. Create Backend Entities & Repositories (`AgencyProductPrice`, `AgencyProductPriceHistory`)
-- `[x]` 2. Implement `CustomerPriceSyncService` (Async auto-synchronization logic)
-- `[x]` 3. Implement `AgencyProductPriceService` (Overrides, history tracking, import)
-- `[x]` 4. Integrate Event Hooks into existing services (`PriceListService`, `PriceUpdateVoucherService`)
-- `[x]` 5. Create `AgencyProductPriceController` (REST APIs)
-- `[/]` 6. Frontend: Add "Giá Sản Phẩm" Tab in Agency Details page
-- `[ ]` 7. Frontend: Build Data Table, Override Modal, and History Drawer
-- `[ ]` 8. Frontend: Implement Excel Import UI
-- `[ ]` 9. Verify and Refactor
+# Module Ưu Đãi Kích Hoạt (Activation Incentive) - Implementation Tasks
+
+- [x] 1. Backend: Database Migration & JPA Entities
+  - [x] 1.1 Create migration script (`V20261125__create_activation_incentive_tables.sql`)
+  - [x] 1.2 Implement Entities & Repositories in `com.anhtin.tmdt.backend.modules.activationincentive`
+- [x] 2. Backend: Core Business Services
+  - [x] 2.1 Program Management Service (`ActivationIncentiveProgramService`): CRUD, auto-code `KICHHOAT_xxxx`, state transitions (Nháp, Đã kích hoạt, Đang chạy, Ngưng chạy, Đã hủy), update history snapshots.
+  - [x] 2.2 Evaluation & Tracking Service (`ActivationIncentiveEvaluationService`):
+    - Priority engine (Province > Region > Rate > Days > Orders)
+    - Single lifetime participation check
+    - Event listener for new wholesale agencies (`AgencyService`)
+    - Event listener for orders & debt transactions to accumulate revenue (`OrderService`)
+  - [x] 2.3 Payout & Reporting Service (`ActivationIncentivePayoutService`):
+    - Single & bulk "Xác nhận chi" for company staff (`hasRole('COMPANY') or hasRole('ADMIN')`)
+    - Export data to CSV/Excel
+- [x] 3. Backend: Scheduled Jobs & Schedulers
+  - [x] 3.1 Daily Cron Job (`0 5 0 * * *`) for program state transitions & end-of-period evaluation / settlement
+  - [x] 3.2 Daily Cron Job (`0 0 6 * * *`) for last day reminder
+- [x] 4. Backend: REST Controllers
+  - [x] 4.1 Admin Controller (`ActivationIncentiveAdminController`) for CMS management (`/api/admin/activation-incentives`)
+  - [x] 4.2 App Controller (`ActivationIncentiveAppController`) for Mobile app queries (`/api/app/activation-incentives`)
+- [x] 5. Frontend CMS: Next.js Admin Pages
+  - [x] 5.1 Add "Ưu đãi kích hoạt" in Sidebar under "Giá & Chính sách"
+  - [x] 5.2 Program List Page (`/dashboard/promotions/activation`)
+  - [x] 5.3 Program Create & Edit Pages with Geographic Filters (Region, 63 Provinces, Excluded Wholesale Agencies) & History Modal
+  - [x] 5.4 Program Detail Page with State Machine Actions (`/dashboard/promotions/activation/[id]`)
+  - [x] 5.5 Statistics Page with KPI Cards, Participant Table, Filter, Bulk Confirm Payout, Export Excel (`/dashboard/promotions/activation/[id]/statistics`)
+  - [x] 5.6 Customer Participant Detail Page with Ledger of orders & debt adjustments (`/dashboard/promotions/activation/[id]/statistics/[participantId]`)
+- [x] 6. Mobile App: React Native / Expo Screens
+  - [x] 6.1 API client & types for Activation Incentive (`activationIncentive.ts`, `activationIncentive.ts`)
+  - [x] 6.2 Display Activation Incentive Card in `PromotionsScreen` with countdown, progress, status, and metrics
+  - [x] 6.3 Participant Order & Debt Details Ledger Modal (`ActivationLedgerModal.tsx`)
+- [x] 7. Verification & Testing
+  - [x] 7.1 Backend tests & compile verification (`BUILD SUCCESS`, 736 classes)
+  - [x] 7.2 Frontend Next.js build verification (`tsc --noEmit` 0 errors)
+  - [x] 7.3 Mobile Expo type-check verification (`tsc --noEmit` 0 errors)

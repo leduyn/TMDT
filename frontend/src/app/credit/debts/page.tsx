@@ -221,7 +221,11 @@ function AgencyDebtsContent() {
                 <th>Kỳ hạn</th>
                 <th>Giá trị</th>
                 <th>Đã TT</th>
-                <th>Còn lại</th>
+                <th>Cấn trừ TBL</th>
+                <th>Khôi phục TBL</th>
+                <th>Còn phải thu</th>
+                <th>NM nợ KH</th>
+                <th>Loại KH</th>
                 <th>Ngày tới hạn</th>
                 <th>A-coin</th>
                 {isAdmin && <th>Thao tác</th>}
@@ -230,11 +234,11 @@ function AgencyDebtsContent() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={isAdmin && !selectedAgencyId ? 14 : 13} style={{ textAlign: 'center', padding: 48 }}>Đang tải...</td>
+                  <td colSpan={isAdmin && !selectedAgencyId ? 18 : 17} style={{ textAlign: 'center', padding: 48 }}>Đang tải...</td>
                 </tr>
               ) : filteredDebts.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin && !selectedAgencyId ? 14 : 13} style={{ textAlign: 'center', padding: 48, color: 'var(--text-muted)' }}>
+                  <td colSpan={isAdmin && !selectedAgencyId ? 18 : 17} style={{ textAlign: 'center', padding: 48, color: 'var(--text-muted)' }}>
                     Không có kết quả tìm kiếm phù hợp
                   </td>
                 </tr>
@@ -257,7 +261,7 @@ function AgencyDebtsContent() {
                     <td>
                       {debt.orderId ? (
                         <button 
-                          onClick={() => setSelectedOrderId(debt.orderId)}
+                          onClick={() => setSelectedOrderId(debt.orderId ?? null)}
                           style={{ 
                             background: 'none', border: 'none', color: 'var(--primary)', 
                             cursor: 'pointer', padding: 0, textDecoration: 'underline',
@@ -273,8 +277,18 @@ function AgencyDebtsContent() {
                     <td style={{ textAlign: 'center' }}>{debt.debtTermDays} ngày</td>
                     <td style={{ textAlign: 'right', fontWeight: 600, color: debt.value < 0 ? 'var(--success)' : 'inherit' }}>{fmt(debt.value)}</td>
                     <td style={{ textAlign: 'right', color: 'var(--success)' }}>{fmt(debt.paidValue)}</td>
+                    <td style={{ textAlign: 'right', color: '#eab308' }}>{fmt(debt.guaranteeOffsetValue ?? 0)}</td>
+                    <td style={{ textAlign: 'right', color: '#38bdf8' }}>{fmt(debt.guaranteeRestoredValue ?? 0)}</td>
                     <td style={{ textAlign: 'right', color: debt.remainingToCollect > 0 ? 'var(--error)' : (debt.remainingToCollect < 0 ? 'var(--success)' : 'inherit'), fontWeight: 700 }}>
                       {fmt(debt.remainingToCollect)}
+                    </td>
+                    <td style={{ textAlign: 'right', color: (debt.buyerDebtToCustomer ?? 0) > 0 ? '#f97316' : 'var(--text-muted)', fontWeight: (debt.buyerDebtToCustomer ?? 0) > 0 ? 600 : 400 }}>
+                      {fmt(debt.buyerDebtToCustomer ?? 0)}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', padding: '2px 6px', borderRadius: 4, background: 'rgba(255,255,255,0.05)' }}>
+                        {debt.agencyTypeSnapshot === 'RETAIL' ? 'Lẻ' : 'Sỉ'}
+                      </span>
                     </td>
                     <td>
                       <div style={{ 
@@ -330,6 +344,7 @@ function AgencyDebtsContent() {
               <label className="form-label">Số tiền thanh toán (đ)</label>
               <input 
                 type="number" 
+                step="any"
                 className="form-input"
                 value={paymentModal.amount}
                 onChange={e => setPaymentModal({ ...paymentModal, amount: e.target.value })}

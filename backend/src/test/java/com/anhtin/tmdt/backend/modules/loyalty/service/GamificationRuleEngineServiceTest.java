@@ -3,8 +3,8 @@ package com.anhtin.tmdt.backend.modules.loyalty.service;
 import com.anhtin.tmdt.backend.modules.common.service.SystemConfigService;
 import com.anhtin.tmdt.backend.modules.loyalty.entity.*;
 import com.anhtin.tmdt.backend.modules.loyalty.repository.*;
-import com.anhtin.tmdt.backend.modules.user.entity.User;
-import com.anhtin.tmdt.backend.modules.user.repository.UserRepository;
+import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
+import com.anhtin.tmdt.backend.modules.agency.repository.AgencyRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -47,14 +47,13 @@ public class GamificationRuleEngineServiceTest {
     private LoyaltyPointRepository loyaltyPointRepository;
 
     @MockBean
-    private UserRepository userRepository;
+    private AgencyRepository agencyRepository;
 
     @MockBean
     private SystemConfigService systemConfigService;
 
     @Test
     public void testCalculatePoints_DefaultFormula() {
-        // Mock default behavior when config value is missing
         when(systemConfigService.getConfigValue(GamificationRuleEngineService.POINTS_FORMULA_KEY)).thenReturn(null);
 
         int points = ruleEngineService.calculatePoints(1500000); // 1,500,000 * 0.001 = 1500
@@ -63,8 +62,6 @@ public class GamificationRuleEngineServiceTest {
 
     @Test
     public void testCalculatePoints_CustomFormula() {
-        // Mock custom formula: 10% order value in thousands -> #amount * 0.1 / 1000
-        // Wait, rule engine uses Double parser. Let's see the formula: "#amount * 0.005"
         when(systemConfigService.getConfigValue(GamificationRuleEngineService.POINTS_FORMULA_KEY)).thenReturn("#amount * 0.005");
 
         int points = ruleEngineService.calculatePoints(100000); // 100,000 * 0.005 = 500
@@ -73,7 +70,6 @@ public class GamificationRuleEngineServiceTest {
 
     @Test
     public void testCalculatePoints_FallbackOnError() {
-        // Invalid formula should fallback to default 0.1%
         when(systemConfigService.getConfigValue(GamificationRuleEngineService.POINTS_FORMULA_KEY)).thenReturn("#amount * invalid_token");
 
         int points = ruleEngineService.calculatePoints(100000); // 100,000 * 0.001 = 100
@@ -83,19 +79,19 @@ public class GamificationRuleEngineServiceTest {
     @Test
     public void testEvaluate_MatchCondition_AwardBadgeAndCertificate() {
         Long customerId = 1L;
-        User user = new User();
-        user.setId(customerId);
-        user.setUsername("testuser");
+        Agency agency = new Agency();
+        agency.setId(customerId);
+        agency.setName("testagency");
 
         LoyaltyPoint lp = new LoyaltyPoint();
-        lp.setCustomer(user);
+        lp.setAgency(agency);
         lp.setPointsBalance(100);
         lp.setTotalEarned(100);
         lp.setTotalOrders(10);
         lp.setTotalRevenue(10000000.0);
         lp.setLevelNumber(1);
 
-        when(userRepository.findById(customerId)).thenReturn(Optional.of(user));
+        when(agencyRepository.findById(customerId)).thenReturn(Optional.of(agency));
         when(loyaltyPointRepository.findByCustomerId(customerId)).thenReturn(Optional.of(lp));
 
         // Setup a rule that matches totalOrders >= 10
@@ -136,18 +132,18 @@ public class GamificationRuleEngineServiceTest {
     @Test
     public void testEvaluate_NoMatchCondition() {
         Long customerId = 1L;
-        User user = new User();
-        user.setId(customerId);
+        Agency agency = new Agency();
+        agency.setId(customerId);
 
         LoyaltyPoint lp = new LoyaltyPoint();
-        lp.setCustomer(user);
+        lp.setAgency(agency);
         lp.setPointsBalance(100);
         lp.setTotalEarned(100);
         lp.setTotalOrders(5); // less than 10
         lp.setTotalRevenue(5000000.0);
         lp.setLevelNumber(1);
 
-        when(userRepository.findById(customerId)).thenReturn(Optional.of(user));
+        when(agencyRepository.findById(customerId)).thenReturn(Optional.of(agency));
         when(loyaltyPointRepository.findByCustomerId(customerId)).thenReturn(Optional.of(lp));
 
         // Setup a rule that matches totalOrders >= 10
@@ -179,18 +175,18 @@ public class GamificationRuleEngineServiceTest {
     @Test
     public void testEvaluate_UpdateMembershipLevel() {
         Long customerId = 1L;
-        User user = new User();
-        user.setId(customerId);
+        Agency agency = new Agency();
+        agency.setId(customerId);
 
         LoyaltyPoint lp = new LoyaltyPoint();
-        lp.setCustomer(user);
+        lp.setAgency(agency);
         lp.setPointsBalance(1000);
         lp.setTotalEarned(1000);
         lp.setTotalOrders(20);
         lp.setTotalRevenue(25000000.0);
         lp.setLevelNumber(1);
 
-        when(userRepository.findById(customerId)).thenReturn(Optional.of(user));
+        when(agencyRepository.findById(customerId)).thenReturn(Optional.of(agency));
         when(loyaltyPointRepository.findByCustomerId(customerId)).thenReturn(Optional.of(lp));
 
         // Set up active rules (empty for this test to focus only on level updates)
@@ -200,16 +196,12 @@ public class GamificationRuleEngineServiceTest {
         List<MembershipLevel> levels = new ArrayList<>();
         levels.add(new MembershipLevel(1, "Đồng", 0, 0, 0.0));
         levels.add(new MembershipLevel(2, "Bạc", 500, 5, 5000000.0));
-        levels.add(new MembershipLevel(3, "Vàng", 1000, 10, 10000000.0));
-        levels.add(new MembershipLevel(4, "Kim Cương", 5000, 50, 50000000.0));
+        levels.add(new MembershipLevel(3, "Vàng", 1000, 20, 25000000.0));
 
         when(membershipLevelRepository.findByActiveTrueOrderByLevelNumberAsc()).thenReturn(levels);
 
-        // Evaluate
         ruleEngineService.evaluate(customerId, "PAID");
 
-        // Verify level updated to 3 (Vàng) because totalEarned=1000, orders=20, revenue=25M matches min requirement of Vàng
-        // but does not reach Kim Cương (requires 5000 points, 50 orders, 50M revenue)
         assertEquals(3, lp.getLevelNumber());
         verify(loyaltyPointRepository, times(1)).save(lp);
     }

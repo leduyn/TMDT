@@ -252,6 +252,16 @@ export const gamificationAdminApi = {
     return res.json();
   },
 
+  syncHistoricalOrders: async (customerId?: number): Promise<any> => {
+    const url = customerId ? `${BASE}/admin/sync-historical?customerId=${customerId}` : `${BASE}/admin/sync-historical`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: authHeader(),
+    });
+    if (!res.ok) throw new Error("Không thể đồng bộ đơn hàng tích điểm");
+    return res.json();
+  },
+
   // --- Spel Variables ---
   getSpelVariables: async (): Promise<SpelVariable[]> => {
     const res = await fetch(`${BASE}/admin/spel-variables`, { headers: authHeader() });

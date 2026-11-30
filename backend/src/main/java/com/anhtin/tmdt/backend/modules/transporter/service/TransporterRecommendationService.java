@@ -54,6 +54,9 @@ public class TransporterRecommendationService {
     private RouteRepository routeRepository;
 
     @Autowired
+    private TransporterRouteRepository transporterRouteRepository;
+
+    @Autowired
     private ScheduleRepository scheduleRepository;
 
     @Autowired
@@ -109,23 +112,51 @@ public class TransporterRecommendationService {
         List<Route> routes = routeRepository.searchRoutes(
                 originProvinceCode, originWardCode, destProvinceCode, destWardCode);
 
-        Map<Long, List<Route>> grouped = new LinkedHashMap<>();
+        List<TransporterRoute> tRoutes = transporterRouteRepository.searchRoutes(
+                originProvinceCode, originWardCode, destProvinceCode, destWardCode);
+
+        Map<Long, List<RouteDTO>> grouped = new LinkedHashMap<>();
         for (Route r : routes) {
-            grouped.computeIfAbsent(r.getTransporter().getId(), k -> new ArrayList<>()).add(r);
+            grouped.computeIfAbsent(r.getTransporter().getId(), k -> new ArrayList<>()).add(new RouteDTO(r));
+        }
+        for (TransporterRoute tr : tRoutes) {
+            List<RouteDTO> existing = grouped.computeIfAbsent(tr.getTransporter().getId(), k -> new ArrayList<>());
+            boolean alreadyHas = existing.stream().anyMatch(e ->
+                    Objects.equals(e.getOriginProvinceCode(), tr.getOriginProvinceCode()) &&
+                    Objects.equals(e.getOriginWardCode(), tr.getOriginWardCode()) &&
+                    Objects.equals(e.getDestProvinceCode(), tr.getDestProvinceCode()) &&
+                    Objects.equals(e.getDestWardCode(), tr.getDestWardCode()));
+            if (!alreadyHas) {
+                existing.add(new RouteDTO(tr));
+            }
         }
 
         List<TransporterSearchResultDTO> results = new ArrayList<>();
-        for (Map.Entry<Long, List<Route>> e : grouped.entrySet()) {
+        for (Map.Entry<Long, List<RouteDTO>> e : grouped.entrySet()) {
             Transporter t = transporterRepository.findById(e.getKey()).orElse(null);
             if (t == null || t.getStatus() != TransporterStatus.ACTIVE) continue;
 
             TransporterSearchResultDTO dto = new TransporterSearchResultDTO();
             dto.setTransporter(new TransporterDTO(t));
-            dto.setRoutes(e.getValue().stream().map(RouteDTO::new).collect(Collectors.toList()));
-            dto.setMatchesDestinationWard(destWardCode != null
-                    && e.getValue().stream().anyMatch(r -> destWardCode.equals(r.getDestWardCode())));
+            dto.setRoutes(e.getValue());
+            boolean matchesWard = destWardCode != null
+                    && e.getValue().stream().anyMatch(r -> destWardCode.equals(r.getDestWardCode()));
+            dto.setMatchesDestinationWard(matchesWard);
             results.add(dto);
         }
+
+        // Sort: exact ward matches first, then alphabetically by transporter name
+        results.sort((a, b) -> {
+            boolean aMatch = a.isMatchesDestinationWard();
+            boolean bMatch = b.isMatchesDestinationWard();
+            if (aMatch != bMatch) {
+                return aMatch ? -1 : 1;
+            }
+            String nameA = a.getTransporter() != null && a.getTransporter().getName() != null ? a.getTransporter().getName() : "";
+            String nameB = b.getTransporter() != null && b.getTransporter().getName() != null ? b.getTransporter().getName() : "";
+            return nameA.compareToIgnoreCase(nameB);
+        });
+
         return results;
     }
 

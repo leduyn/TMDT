@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { ProductDTO } from '../types';
 import { Colors } from '../theme';
 import { resolveImageUrl, formatPrice } from '../utils';
+import { useFavorites } from '../context/FavoritesContext';
 
 interface ProductCardHorizontalProps {
   product: ProductDTO;
@@ -15,9 +16,10 @@ interface ProductCardHorizontalProps {
   onToggleFavorite?: (product: ProductDTO) => void;
 }
 
-export function ProductCardHorizontal({ product, onPress, onAddToCart, averageRating = 4.5, soldCount = 0, isFavorited: controlledFav, onToggleFavorite }: ProductCardHorizontalProps) {
-  const [localFav, setLocalFav] = useState(false);
-  const isFav = controlledFav !== undefined ? controlledFav : localFav;
+export function ProductCardHorizontal({ product, onPress, onAddToCart, averageRating, soldCount = 0, isFavorited: controlledFav, onToggleFavorite }: ProductCardHorizontalProps) {
+  const { isFavorited: ctxIsFavorited, toggleFavorite } = useFavorites();
+  const isFav = controlledFav !== undefined ? controlledFav : (ctxIsFavorited(product.id) || !!product.favorited);
+  const ratingValue = averageRating !== undefined ? averageRating : (product.averageRating ?? 0);
 
   const displayPrice = product.appliedPrice ?? product.price;
   const oldPrice = product.oldAppliedPrice;
@@ -26,8 +28,8 @@ export function ProductCardHorizontal({ product, onPress, onAddToCart, averageRa
   const handleToggleFav = () => {
     if (onToggleFavorite) {
       onToggleFavorite(product);
-    } else {
-      setLocalFav(prev => !prev);
+    } else if (product.id != null) {
+      toggleFavorite(product.id);
     }
   };
 
@@ -75,9 +77,12 @@ export function ProductCardHorizontal({ product, onPress, onAddToCart, averageRa
             )}
             <View style={styles.metaRow}>
               <View style={styles.ratingRow}>
-                {renderStar(averageRating)}
-                {averageRating > 0 ? (
-                  <Text style={styles.metaText}>{averageRating.toFixed(1)}</Text>
+                {renderStar(ratingValue)}
+                {ratingValue > 0 ? (
+                  <Text style={styles.metaText}>
+                    {ratingValue.toFixed(1)}
+                    {(product.reviewCount ?? 0) > 0 ? ` (${product.reviewCount})` : ''}
+                  </Text>
                 ) : null}
               </View>
               {soldCount > 0 ? (

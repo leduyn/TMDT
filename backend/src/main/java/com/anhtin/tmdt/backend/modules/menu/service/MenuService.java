@@ -224,6 +224,7 @@ public class MenuService {
                 createSubItem("Người dùng", "User", "/users", "ROLE_COMPANY", "ROLE_ADMIN"),
                 createSubItem("Khu vực KD", "MapPin", "/regions", "ROLE_COMPANY", "ROLE_ADMIN"),
                 createSubItem("Hướng dẫn", "BookOpen", "/admin/guides", "ROLE_COMPANY", "ROLE_ADMIN"),
+                createSubItem("Quản lý Banner", "Megaphone", "/admin/banners", "ROLE_COMPANY", "ROLE_ADMIN"),
                 createSubItem("Cài đặt", "Settings", "/settings", "ROLE_COMPANY")
         )));
 

@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, Dimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import type { Route } from '@react-navigation/native';
 import { Colors } from '../theme';
+import { useCart } from '../context/CartContext';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -58,12 +59,13 @@ interface TabItemProps {
   isFocused: boolean;
   label: string;
   iconName?: keyof typeof Ionicons.glyphMap;
+  badgeCount?: number;
   onTabLayout: (index: number, e: LayoutChangeEvent) => void;
   onTabPress: () => void;
 }
 
 const TabItem = React.memo(function TabItem({
-  index, isFocused, label, iconName, onTabLayout, onTabPress,
+  index, isFocused, label, iconName, badgeCount, onTabLayout, onTabPress,
 }: TabItemProps) {
   const splashScale = useSharedValue(0);
   const splashOpacity = useSharedValue(0);
@@ -90,12 +92,19 @@ const TabItem = React.memo(function TabItem({
       style={styles.tab}
     >
       <Animated.View style={[styles.splash, splashStyle]} />
-      <Ionicons
-        name={iconName || 'help-circle-outline'}
-        size={22}
-        color={isFocused ? '#ffffff' : 'rgba(255,255,255,0.55)'}
-        style={isFocused && { opacity: 0 }}
-      />
+      <View style={styles.iconContainer}>
+        <Ionicons
+          name={iconName || 'help-circle-outline'}
+          size={22}
+          color={isFocused ? '#ffffff' : 'rgba(255,255,255,0.55)'}
+          style={isFocused && { opacity: 0 }}
+        />
+        {!isFocused && typeof badgeCount === 'number' && badgeCount > 0 ? (
+          <View style={styles.tabBadge}>
+            <Text style={styles.tabBadgeText}>{badgeCount > 99 ? '99+' : badgeCount}</Text>
+          </View>
+        ) : null}
+      </View>
       <Text
         style={[
           styles.tabLabel,
@@ -110,24 +119,40 @@ const TabItem = React.memo(function TabItem({
   );
 });
 
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
 function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const isReducedMotion = useReducedMotion();
+  const { totalItems, totalAllItemsCount } = useCart();
+  const effectiveCartCount = totalAllItemsCount > 0 ? totalAllItemsCount : totalItems;
+
+  const numTabs = Math.max(1, state.routes.length);
+  const initialTabWidth = SCREEN_WIDTH / numTabs;
+  const initialCenter = (state.index + 0.5) * initialTabWidth;
 
   const progress = useSharedValue(0);
-  const startX = useSharedValue(0);
-  const endX = useSharedValue(0);
+  const startX = useSharedValue(initialCenter - BTN_RADIUS);
+  const endX = useSharedValue(initialCenter - BTN_RADIUS);
   const bounceScale = useSharedValue(1);
   const squashScaleX = useSharedValue(1);
   const squashScaleY = useSharedValue(1);
   const squashTranslateY = useSharedValue(0);
   const iconOpacity = useSharedValue(1);
-  const notchCenterX = useSharedValue(0);
-  const containerWidthSV = useSharedValue(375);
+  const notchCenterX = useSharedValue(initialCenter);
+  const containerWidthSV = useSharedValue(SCREEN_WIDTH);
 
-  const tabCenters = useRef<number[]>([]);
+  // Pre-fill tab centers using estimated layout so targetX is NEVER undefined
+  const tabCenters = useRef<number[]>(
+    Array.from({ length: numTabs }, (_, i) => (i + 0.5) * initialTabWidth)
+  );
 
-  const [floatIcon, setFloatIcon] = useState<keyof typeof Ionicons.glyphMap>('home');
+  const currentRoute = state.routes[state.index];
+  const [floatIcon, setFloatIcon] = useState<keyof typeof Ionicons.glyphMap>(
+    () => (currentRoute?.name && FLOATING_ICONS[currentRoute.name]) || 'home'
+  );
+
+  const prevIndexRef = useRef<number>(state.index);
 
   const ARC_HEIGHT = 45;
 
@@ -161,8 +186,8 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   });
 
   const animateTo = useCallback((index: number) => {
-    const targetX = tabCenters.current[index];
-    if (targetX === undefined) return;
+    const fallbackX = (index + 0.5) * (containerWidthSV.value / Math.max(1, state.routes.length));
+    const targetX = tabCenters.current[index] ?? fallbackX;
 
     if (isReducedMotion) {
       notchCenterX.value = targetX;
@@ -174,6 +199,10 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
       squashScaleY.value = 1;
       squashTranslateY.value = 0;
       iconOpacity.value = 1;
+      const targetRoute = state.routes[index];
+      if (targetRoute) {
+        setFloatIcon(FLOATING_ICONS[targetRoute.name] || 'home');
+      }
       return;
     }
 
@@ -223,8 +252,20 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   }, [isReducedMotion, state.routes]);
 
   useEffect(() => {
-    if (!tabCenters.current[state.index]) return;
-    animateTo(state.index);
+    if (prevIndexRef.current !== state.index) {
+      prevIndexRef.current = state.index;
+      animateTo(state.index);
+    } else {
+      const fallbackX = (state.index + 0.5) * (containerWidthSV.value / Math.max(1, state.routes.length));
+      const targetX = tabCenters.current[state.index] ?? fallbackX;
+      notchCenterX.value = targetX;
+      startX.value = targetX - BTN_RADIUS;
+      endX.value = targetX - BTN_RADIUS;
+      const activeRoute = state.routes[state.index];
+      if (activeRoute) {
+        setFloatIcon(FLOATING_ICONS[activeRoute.name] || 'home');
+      }
+    }
   }, [state.index, state.routes, animateTo]);
 
   const handleTabPress = useCallback(
@@ -244,29 +285,41 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   const onContainerLayout = useCallback((e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
     containerWidthSV.value = w;
-    const center = w / state.routes.length / 2;
-    tabCenters.current[0] = center;
+    const tabW = w / Math.max(1, state.routes.length);
+    for (let i = 0; i < state.routes.length; i++) {
+      if (tabCenters.current[i] === undefined) {
+        tabCenters.current[i] = (i + 0.5) * tabW;
+      }
+    }
 
-    const firstRoute = state.routes[0];
-    if (firstRoute) setFloatIcon(FLOATING_ICONS[firstRoute.name] || 'help');
+    const currentCenter = tabCenters.current[state.index] ?? ((state.index + 0.5) * tabW);
+    const activeRoute = state.routes[state.index];
+    if (activeRoute) {
+      setFloatIcon(FLOATING_ICONS[activeRoute.name] || 'home');
+    }
 
-    notchCenterX.value = center;
-    startX.value = center - BTN_RADIUS;
-    endX.value = center - BTN_RADIUS;
+    notchCenterX.value = currentCenter;
+    startX.value = currentCenter - BTN_RADIUS;
+    endX.value = currentCenter - BTN_RADIUS;
     progress.value = 0;
-  }, []);
+  }, [state.index, state.routes]);
 
   const onTabLayout = useCallback((index: number, e: LayoutChangeEvent) => {
     const { x, width } = e.nativeEvent.layout;
-    tabCenters.current[index] = x + width / 2;
-    if (index === 0 && tabCenters.current[0]) {
-      const cx = tabCenters.current[0];
+    const cx = x + width / 2;
+    tabCenters.current[index] = cx;
+
+    if (index === state.index) {
       notchCenterX.value = cx;
       startX.value = cx - BTN_RADIUS;
       endX.value = cx - BTN_RADIUS;
       progress.value = 0;
+      const activeRoute = state.routes[index];
+      if (activeRoute) {
+        setFloatIcon(FLOATING_ICONS[activeRoute.name] || 'home');
+      }
     }
-  }, []);
+  }, [state.index, state.routes]);
 
   const tabItemsData = useMemo(
     () => state.routes.map((route, index) => {
@@ -289,9 +342,16 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
   return (
     <View style={[styles.container, { paddingBottom: 0 }]} onLayout={onContainerLayout}>
       <View style={styles.bar}>
-        <Animated.View style={[styles.floatingBtn, floatingBtnStyle]}>
+        <Animated.View style={[styles.floatingBtn, floatingBtnStyle]} pointerEvents="none">
           <Animated.View style={iconStyle}>
-            <Ionicons name={floatIcon} size={24} color="#ffffff" />
+            <View style={styles.floatingIconWrapper}>
+              <Ionicons name={floatIcon} size={24} color="#ffffff" />
+              {Boolean(floatIcon === 'cart' && effectiveCartCount > 0) ? (
+                <View style={styles.floatingBadge}>
+                  <Text style={styles.floatingBadgeText}>{effectiveCartCount > 99 ? '99+' : effectiveCartCount}</Text>
+                </View>
+              ) : null}
+            </View>
           </Animated.View>
         </Animated.View>
 
@@ -308,6 +368,7 @@ function CustomTabBar2({ state, descriptors, navigation }: BottomTabBarProps) {
               isFocused={isFocused}
               label={label}
               iconName={iconName}
+              badgeCount={route.name === 'Cart' ? effectiveCartCount : undefined}
               onTabLayout={onTabLayout}
               onTabPress={() => handleTabPress(route, isFocused)}
             />
@@ -384,5 +445,53 @@ const styles = StyleSheet.create({
   tabLabel: {
     fontSize: 11,
     fontWeight: '600',
+  },
+  iconContainer: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -10,
+    backgroundColor: '#EF4444',
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+  },
+  tabBadgeText: {
+    color: '#ffffff',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  floatingIconWrapper: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  floatingBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -10,
+    backgroundColor: '#EF4444',
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#ffffff',
+  },
+  floatingBadgeText: {
+    color: '#ffffff',
+    fontSize: 9,
+    fontWeight: '800',
   },
 });

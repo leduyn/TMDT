@@ -14,5 +14,6 @@ public class TransporterSearchResultDTO {
     public List<RouteDTO> getRoutes() { return routes; }
     public void setRoutes(List<RouteDTO> routes) { this.routes = routes; }
     public boolean isMatchesDestinationWard() { return matchesDestinationWard; }
+    public boolean getMatchesDestinationWard() { return matchesDestinationWard; }
     public void setMatchesDestinationWard(boolean matchesDestinationWard) { this.matchesDestinationWard = matchesDestinationWard; }
 }

@@ -119,6 +119,14 @@ public class GamificationController {
         return ResponseEntity.ok(loyaltyService.getBalance(customerId));
     }
 
+    @GetMapping("/points/{customerId}/history")
+    public ResponseEntity<org.springframework.data.domain.Page<PointTransaction>> getHistory(
+            @PathVariable Long customerId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(loyaltyService.getHistory(customerId, org.springframework.data.domain.PageRequest.of(page, size)));
+    }
+
     // ======= ADMIN ENDPOINTS =======
 
     /**
@@ -279,5 +287,12 @@ public class GamificationController {
         } catch (Exception e) {
             return ResponseEntity.ok(Map.of("success", false, "error", e.getMessage()));
         }
+    }
+
+    @PostMapping("/admin/sync-historical")
+    public ResponseEntity<Map<String, Object>> syncHistoricalOrders(
+            @RequestParam(required = false) Long customerId
+    ) {
+        return ResponseEntity.ok(loyaltyService.syncHistoricalOrdersToLoyalty(customerId != null ? customerId : 1L));
     }
 }

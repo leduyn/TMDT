@@ -8,20 +8,26 @@ import { productApi, attributeApi, facetedSearchApi } from '../../api/product';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useBuyer } from '../../context/BuyerContext';
+import { useFavorites } from '../../context/FavoritesContext';
+import { ProductReviewSection } from '../../components/ProductReviewSection';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
-import type { ProductDTO, ProductTierPriceDTO } from '../../types';
+import type { ProductDTO, ProductReviewSummaryDTO, ProductTierPriceDTO } from '../../types';
 import { resolveImageUrl, formatPrice, calculateProductPrice } from '../../utils';
 
 const { width } = Dimensions.get('window');
 
 export function ProductDetailScreen({ route, navigation }: any) {
-  const { productId } = route.params;
+  const { productId, openReview, orderId } = route.params;
   const { agencyId } = useAuth();
-  const { addItem, items } = useCart();
+  const { addItem, items, totalItems, totalAllItemsCount } = useCart();
+  const effectiveCartCount = totalAllItemsCount > 0 ? totalAllItemsCount : totalItems;
   const { selectedCustomer } = useBuyer();
+  const { isFavorited, toggleFavorite } = useFavorites();
   const [product, setProduct] = useState<ProductDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeProductId, setActiveProductId] = useState<number>(productId);
+  const [favoriteCount, setFavoriteCount] = useState<number>(0);
+  const [reviewSummary, setReviewSummary] = useState<ProductReviewSummaryDTO | null>(null);
   
   // Selected Variations & Tiers
   const [qty, setQty] = useState(1);
@@ -33,7 +39,7 @@ export function ProductDetailScreen({ route, navigation }: any) {
 
   const stripHtml = (html: string | undefined | null) => (html || '').replace(/<[^>]*>/g, '').trim();
 
-  const hasContent = (val: string | undefined | null) => val && stripHtml(val).length > 0;
+  const hasContent = (val: string | undefined | null) => Boolean(val && stripHtml(val).length > 0);
 
   // Dynamic Product Attributes & Variants State
   const [attributes, setAttributes] = useState<any[]>([]);
@@ -76,6 +82,7 @@ export function ProductDetailScreen({ route, navigation }: any) {
 
       const enrichedProduct = { ...prodData, tierPrices: sortedTiers };
       setProduct(enrichedProduct);
+      setFavoriteCount(prodData.favoriteCount ?? 0);
       
       // Update header options
       navigation.setOptions({
@@ -87,11 +94,11 @@ export function ProductDetailScreen({ route, navigation }: any) {
             </TouchableOpacity>
             <TouchableOpacity style={styles.headerBtn} onPress={() => navigation.navigate('MainTabs', { screen: 'Cart' })}>
               <Ionicons name="cart-outline" size={22} color={Colors.white} />
-              {items.length > 0 && (
+              {effectiveCartCount > 0 ? (
                 <View style={styles.cartCountBadge}>
-                  <Text style={styles.cartCountText}>{items.length}</Text>
+                  <Text style={styles.cartCountText}>{effectiveCartCount > 99 ? '99+' : effectiveCartCount}</Text>
                 </View>
-              )}
+              ) : null}
             </TouchableOpacity>
           </View>
         ),
@@ -222,9 +229,12 @@ export function ProductDetailScreen({ route, navigation }: any) {
     if (!product) return;
     addItem(product, qty);
     const activeTier = tierPrices.find(t => t.quantity === qty) || selectedTier;
+    const buyerName = selectedCustomer
+      ? (selectedCustomer.organizationName || selectedCustomer.receiverName || `Khách hàng #${selectedCustomer.id}`)
+      : 'Khách lẻ / Đơn tự mua';
     const msg = activeTier
-      ? `Đã thêm gói ${activeTier.quantity} ${product.unit || 'sản phẩm'} (${formatPrice(activeTier.price)}) vào giỏ hàng`
-      : `Đã thêm ${qty} ${product.unit || 'sản phẩm'} vào giỏ hàng`;
+      ? `Đã thêm gói ${activeTier.quantity} ${product.unit || 'sản phẩm'} (${formatPrice(activeTier.price)}) vào giỏ của "${buyerName}"`
+      : `Đã thêm ${qty} ${product.unit || 'sản phẩm'} vào giỏ của "${buyerName}"`;
 
     Alert.alert('Đã thêm vào giỏ', msg, [
       { text: 'Tiếp tục xem' },
@@ -254,7 +264,7 @@ export function ProductDetailScreen({ route, navigation }: any) {
   const price = product.appliedPrice ?? product.price;
   const oldPrice = product.oldAppliedPrice;
   const isContactPrice = price === null || price === undefined || price === -1;
-  const hasDiscount = !isContactPrice && oldPrice && oldPrice > price;
+  const hasDiscount = Boolean(!isContactPrice && oldPrice && oldPrice > price);
   const discountPercent = hasDiscount ? Math.round(((oldPrice - price) / oldPrice) * 100) : 0;
   const priceSaving = hasDiscount ? oldPrice - price : 0;
   const minQty = product.minPurchaseQuantity || 1;
@@ -309,11 +319,22 @@ export function ProductDetailScreen({ route, navigation }: any) {
           <View style={styles.statsRow}>
             <View style={styles.ratingBox}>
               <Ionicons name="star" size={16} color="#F59E0B" />
-              <Text style={styles.ratingScore}>4.8</Text>
-              <Text style={styles.ratingCount}>(124 đánh giá)</Text>
+              <Text style={styles.ratingScore}>
+                {(reviewSummary?.averageRating ?? product.averageRating ?? 0).toFixed(1)}
+              </Text>
+              <Text style={styles.ratingCount}>
+                ({reviewSummary?.totalReviews ?? product.reviewCount ?? 0} đánh giá)
+              </Text>
             </View>
             <View style={styles.statDivider} />
-            <Text style={styles.soldText}>Đã bán 1.2k+</Text>
+            <View style={styles.ratingBox}>
+              <Ionicons
+                name={isFavorited(product.id) || product.favorited ? 'heart' : 'heart-outline'}
+                size={15}
+                color="#e11d48"
+              />
+              <Text style={styles.soldText}>{favoriteCount} yêu thích</Text>
+            </View>
           </View>
         </View>
 
@@ -616,41 +637,18 @@ export function ProductDetailScreen({ route, navigation }: any) {
         })()}
 
         {/* Customer Reviews Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Đánh giá khách hàng</Text>
-          <View style={styles.reviewsSummaryCard}>
-            <View style={styles.reviewsAvg}>
-              <Text style={styles.avgScore}>4.8</Text>
-              <View style={styles.starsRow}>
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <Ionicons key={s} name={s <= 4 ? "star" : "star-half"} size={14} color="#F59E0B" />
-                ))}
-              </View>
-              <Text style={styles.avgLabel}>Dựa trên 124 đánh giá</Text>
-            </View>
-            <View style={styles.reviewsBreakdown}>
-              <View style={styles.breakdownRow}>
-                <Text style={styles.breakdownNum}>5</Text>
-                <View style={styles.breakdownTrack}><View style={[styles.breakdownBar, { width: '85%' }]} /></View>
-                <Text style={styles.breakdownPercent}>85%</Text>
-              </View>
-              <View style={styles.breakdownRow}>
-                <Text style={styles.breakdownNum}>4</Text>
-                <View style={styles.breakdownTrack}><View style={[styles.breakdownBar, { width: '10%' }]} /></View>
-                <Text style={styles.breakdownPercent}>10%</Text>
-              </View>
-              <View style={styles.breakdownRow}>
-                <Text style={styles.breakdownNum}>3</Text>
-                <View style={styles.breakdownTrack}><View style={[styles.breakdownBar, { width: '3%' }]} /></View>
-                <Text style={styles.breakdownPercent}>3%</Text>
-              </View>
-            </View>
-          </View>
-        </View>
+        <ProductReviewSection
+          productId={activeProductId}
+          productName={product.name}
+          productImageUrl={product.imageUrl}
+          autoOpenWriteModal={!!openReview}
+          initialOrderId={orderId}
+          onSummaryLoaded={(s) => setReviewSummary(s)}
+        />
 
         {/* Extra Stock detail and SKU information */}
         <View style={styles.extraSection}>
-          {product.sku && <Text style={styles.extraText}>SKU: {product.sku}</Text>}
+          {Boolean(product.sku) ? <Text style={styles.extraText}>SKU: {product.sku}</Text> : null}
           <Text style={styles.extraText}>Trạng thái kho: Còn {product.stockQuantity ?? 120} {product.unit || 'sản phẩm'}</Text>
         </View>
 
@@ -659,8 +657,24 @@ export function ProductDetailScreen({ route, navigation }: any) {
 
       {/* Sticky Bottom Actions Container */}
       <View style={styles.bottomActions}>
-        <TouchableOpacity style={styles.favBtn}>
-          <Ionicons name="heart-outline" size={24} color={Colors.textSecondary} />
+        <TouchableOpacity
+          style={[
+            styles.favBtn,
+            (isFavorited(product.id) || product.favorited) && styles.favBtnActive,
+          ]}
+          onPress={async () => {
+            const res = await toggleFavorite(product.id);
+            if (res) {
+              setFavoriteCount(res.favoriteCount);
+              setProduct(prev => (prev ? { ...prev, favorited: res.favorited, favoriteCount: res.favoriteCount } : prev));
+            }
+          }}
+        >
+          <Ionicons
+            name={isFavorited(product.id) || product.favorited ? 'heart' : 'heart-outline'}
+            size={24}
+            color={isFavorited(product.id) || product.favorited ? '#e11d48' : Colors.textSecondary}
+          />
         </TouchableOpacity>
         {isContactPrice ? (
           <TouchableOpacity style={styles.contactBtn}>
@@ -1316,6 +1330,10 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  favBtnActive: {
+    borderColor: '#FDA4AF',
+    backgroundColor: '#FFF1F2',
   },
   addCartBtn: {
     flex: 1,

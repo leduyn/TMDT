@@ -24,4 +24,14 @@ export const orderApi = {
     fetchJSON<OrderDTO>(`/api/orders/${id}/reorder`, {
       method: 'POST',
     }),
+  cancelOrderByApp: (id: number, reason?: string) =>
+    fetchJSON<OrderDTO>(`/api/orders/${id}/cancel-app`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  notifyTransfer: (id: number, data?: { amount?: number; note?: string }) =>
+    fetchJSON<OrderDTO>(`/api/orders/${id}/notify-transfer`, {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
+    }),
 };

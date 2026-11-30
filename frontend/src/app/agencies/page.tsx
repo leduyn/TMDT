@@ -14,7 +14,7 @@ import SearchActionHeader from '@/components/ui/SearchActionHeader';
 import DataTable, { Column } from '@/components/ui/DataTable';
 import Badge from '@/components/ui/Badge';
 import GlassCard from '@/components/ui/GlassCard';
-import { UserPlus, Eye, Phone, MapPin, ShieldCheck, Edit, Tag } from 'lucide-react';
+import { UserPlus, Eye, Phone, MapPin, ShieldCheck, Edit, Tag, Mail } from 'lucide-react';
 import Pagination from '@/components/ui/Pagination';
 
 interface Agency {
@@ -22,6 +22,7 @@ interface Agency {
   code: string;
   name: string;
   phone?: string;
+  email?: string;
   representativeName?: string;
   taxCode?: string;
   billingAddress?: string;
@@ -52,7 +53,7 @@ export default function AgenciesPage() {
 
   const [showEditModal, setShowEditModal] = useState(false);
   const [editData, setEditData] = useState({
-    id: 0, name: '', phone: '', representativeName: '', taxCode: '',
+    id: 0, name: '', phone: '', email: '', representativeName: '', taxCode: '',
     billingAddress: '', shippingAddress: '', receiverName: '', receiverPhone: '', nickname: '', active: true
   });
 
@@ -119,6 +120,7 @@ export default function AgenciesPage() {
       await agencyApi.update(editData.id, {
         name: editData.name,
         phone: editData.phone,
+        email: editData.email,
         representativeName: editData.representativeName,
         taxCode: editData.taxCode,
         billingAddress: editData.billingAddress,
@@ -185,6 +187,7 @@ export default function AgenciesPage() {
       id: agency.id,
       name: agency.name || '',
       phone: agency.phone || '',
+      email: agency.email || '',
       representativeName: agency.representativeName || '',
       taxCode: agency.taxCode || '',
       billingAddress: agency.billingAddress || '',
@@ -200,6 +203,7 @@ export default function AgenciesPage() {
   const filteredAgencies = agencies.filter(a => {
     const matchesSearch = (a.name?.toLowerCase() || '').includes(searchQuery.toLowerCase()) ||
                          (a.phone?.toLowerCase() || '').includes(searchQuery.toLowerCase()) ||
+                         (a.email?.toLowerCase() || '').includes(searchQuery.toLowerCase()) ||
                          (a.code?.toLowerCase() || '').includes(searchQuery.toLowerCase());
     
     if (activeTab === 'ALL') return matchesSearch;
@@ -232,6 +236,11 @@ export default function AgenciesPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
             <Phone size={14} style={{ color: 'var(--accent)' }} /> {a.phone || 'N/A'}
           </div>
+          {a.email && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, color: 'var(--accent-light)' }}>
+              <Mail size={14} /> {a.email}
+            </div>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)' }}>
             <MapPin size={14} /> {a.shippingAddress || a.billingAddress || 'Chưa cập nhật'}
           </div>
@@ -592,6 +601,10 @@ export default function AgenciesPage() {
                   <input type="text" className="input-field" required value={editData.phone} onChange={e => setEditData({...editData, phone: e.target.value})} />
                 </div>
                 <div style={{ marginBottom: 16 }}>
+                  <label className="form-label">Email liên hệ / nhận HĐĐT</label>
+                  <input type="email" className="input-field" value={editData.email} onChange={e => setEditData({...editData, email: e.target.value})} placeholder="example@email.com" />
+                </div>
+                <div style={{ marginBottom: 16 }}>
                   <label className="form-label">Người đại diện</label>
                   <input type="text" className="input-field" value={editData.representativeName} onChange={e => setEditData({...editData, representativeName: e.target.value})} />
                 </div>
@@ -626,7 +639,7 @@ export default function AgenciesPage() {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 24 }}>
                   <input type="checkbox" checked={editData.active} onChange={e => setEditData({...editData, active: e.target.checked})} id="edit-active" style={{ width: 18, height: 18 }} />
-                  <label htmlFor="edit-active" style={{ color: 'white', fontWeight: 500, cursor: 'pointer' }}>Kích hoạt tài khoản</label>
+                  <label htmlFor="edit-active" style={{ color: 'var(--text-primary)', fontWeight: 500, cursor: 'pointer' }}>Kích hoạt tài khoản</label>
                 </div>
                 
                 <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>

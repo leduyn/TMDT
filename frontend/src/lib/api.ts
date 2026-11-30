@@ -19,3 +19,6 @@ export * from '../modules/guide/guideTargetApi';
 export * from '../modules/upgrade/upgradeApi';
 export * from '../modules/address/addressApi';
 export * from '../modules/transporter/transporterApi';
+export * from '../modules/banner/bannerApi';
+export * from '../modules/inventory/inventoryApi';
+export * from '../modules/visibility/visibilityApi';

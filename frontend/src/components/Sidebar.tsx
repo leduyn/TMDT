@@ -30,7 +30,17 @@ import {
   Target,
   ArrowUpDown,
   Menu as MenuIcon,
-  Truck
+  Truck,
+  Megaphone,
+  Star,
+  Warehouse,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Eye,
+  Award,
+  DollarSign,
+  TrendingUp,
+  Gift
 } from 'lucide-react';
 import * as Icons from 'lucide-react';
 
@@ -148,8 +158,22 @@ export default function Sidebar() {
       href: '/products',
       items: [
         { label: 'Sản phẩm', href: '/products', icon: ShoppingBag, roles: ['ROLE_USER'] },
+        { label: 'Ẩn/Hiện sản phẩm', href: '/products/visibility-rules', icon: Eye, roles: ['ROLE_ADMIN', 'ROLE_COMPANY'] },
+        { label: 'Đánh giá sản phẩm', href: '/admin/reviews', icon: Star, roles: ['ROLE_ADMIN', 'ROLE_COMPANY'] },
         { label: 'Danh mục', href: '/categories', icon: Layers, roles: ['ROLE_USER'] },
         { label: 'Loại SP', href: '/product-types', icon: Layers, roles: ['ROLE_USER'] },
+      ],
+    },
+    {
+      id: 'warehouse',
+      label: 'Quản lý Kho',
+      icon: Warehouse,
+      href: '/warehouse/inventory',
+      items: [
+        { label: 'Quản lý tồn kho', href: '/warehouse/inventory', icon: ClipboardList, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Nhập kho', href: '/warehouse/imports', icon: ArrowDownCircle, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Xuất kho', href: '/warehouse/exports', icon: ArrowUpCircle, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Danh sách kho', href: '/warehouse/warehouses', icon: Warehouse, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
       ],
     },
     {
@@ -162,18 +186,25 @@ export default function Sidebar() {
         { label: 'Override giá', href: '/price-override-vouchers', icon: Timer, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Hẹn giờ giá', href: '/price-vouchers', icon: Clock, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Chính sách BH', href: '/sales-policies', icon: ShieldCheck, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Ưu đãi kích hoạt', href: '/dashboard/promotions/activation', icon: Gift, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Chiết khấu doanh số', href: '/promotions/rebates', icon: TrendingUp, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
       ],
     },
     {
       id: 'financials',
-      label: 'Đơn hàng & Tài chính',
+      label: 'Đơn hàng & Công nợ',
       icon: CreditCard,
       href: '/orders',
       items: [
         { label: 'Đơn hàng', href: '/orders', icon: FileText, roles: ['ROLE_USER'] },
-        { label: 'Tín dụng', href: '/credit', icon: CreditCard, roles: ['ROLE_COMPANY', 'ROLE_AGENCY'] },
-        { label: 'Công nợ', href: '/credit/debts', icon: ClipboardList, roles: ['ROLE_COMPANY', 'ROLE_AGENCY', 'ROLE_ACCOUNTANT'] },
+        { label: 'Phí ship & Hoàn phí', href: '/orders/shipping-fees', icon: DollarSign, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Thiết lập công nợ', href: '/credit/settings', icon: Settings, roles: ['ROLE_COMPANY', 'ROLE_ADMIN', 'ROLE_ACCOUNTANT'] },
+        { label: 'Giao dịch Tăng/Giảm', href: '/credit/transactions', icon: TrendingUp, roles: ['ROLE_COMPANY', 'ROLE_ADMIN', 'ROLE_ACCOUNTANT'] },
+        { label: 'Quản lý Công nợ', href: '/credit/debts', icon: ClipboardList, roles: ['ROLE_COMPANY', 'ROLE_AGENCY', 'ROLE_ACCOUNTANT'] },
+        { label: 'Tiền bảo lãnh', href: '/credit/guarantees', icon: ShieldCheck, roles: ['ROLE_COMPANY', 'ROLE_ADMIN', 'ROLE_ACCOUNTANT'] },
+        { label: 'Tín dụng tổng quan', href: '/credit', icon: CreditCard, roles: ['ROLE_COMPANY', 'ROLE_AGENCY'] },
         { label: 'Tích lũy', href: '/accumulation-programs', icon: ShieldCheck, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Chiết khấu của tôi', href: '/agency/rebates', icon: Award, roles: ['ROLE_AGENCY'] },
       ],
     },
     {
@@ -183,6 +214,7 @@ export default function Sidebar() {
       href: '/agencies',
       items: [
         { label: 'Khách hàng', href: '/agencies', icon: Building2, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Lịch sử Cấp bậc', href: '/agencies/rank-history', icon: Award, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Người mua', href: '/customers', icon: Users, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Người mua của tôi', href: '/my-customers', icon: Users, roles: ['ROLE_AGENCY'] },
         { label: 'Chành xe', href: '/transporters', icon: Truck, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
@@ -215,6 +247,7 @@ export default function Sidebar() {
         { label: 'Địa chỉ', href: '/admin/address', icon: MapPin, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Hướng dẫn', href: '/admin/guides', icon: BookOpen, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Guide Targets', href: '/admin/guide-targets', icon: Target, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Quản lý Banner', href: '/admin/banners', icon: Megaphone, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Cài đặt', href: '/settings', icon: Settings, roles: ['ROLE_COMPANY'] },
       ],
     },

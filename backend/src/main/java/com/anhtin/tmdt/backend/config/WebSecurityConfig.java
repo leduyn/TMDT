@@ -80,6 +80,7 @@ public class WebSecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/products/*/attributes").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/locations/**").permitAll()
                 .requestMatchers("/api/address/**").permitAll()
+                .requestMatchers("/api/tax/**").permitAll()
                 .requestMatchers("/api/admin/regions/**").permitAll() // Allow for now to debug
                 .requestMatchers("/api/admin/address/**").permitAll() // Allow for sync to debug
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/products/search/faceted").permitAll()
@@ -90,6 +91,7 @@ public class WebSecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/survey/target-types").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/guides/active").permitAll()
                 .requestMatchers("/api/public/menus/**").permitAll()
+                .requestMatchers("/api/public/banners/**").permitAll()
                 .anyRequest().authenticated()
         );
         

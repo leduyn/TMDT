@@ -3,6 +3,7 @@ package com.anhtin.tmdt.backend.modules.loyalty.dto;
 import java.util.List;
 
 public class LeaderboardEntryDTO {
+    private Integer ranking;
     private Long customerId;
     private String customerName;
     private Integer pointsBalance;
@@ -24,6 +25,12 @@ public class LeaderboardEntryDTO {
         this.badges = badges;
         this.titles = titles;
     }
+
+    public Integer getRanking() { return ranking; }
+    public void setRanking(Integer ranking) { this.ranking = ranking; }
+    public String getAgencyName() { return customerName; }
+    public void setAgencyName(String agencyName) { this.customerName = agencyName; }
+    public Integer getBadgesCount() { return badges != null ? badges.size() : 0; }
 
     public Long getCustomerId() { return customerId; }
     public void setCustomerId(Long customerId) { this.customerId = customerId; }

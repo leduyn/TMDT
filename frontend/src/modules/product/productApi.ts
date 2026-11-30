@@ -131,6 +131,7 @@ export interface ProductDTO {
   productType?: ProductTypeDTO;
   isAppVisible?: boolean;
   isWebVisible?: boolean;
+  commissionEligible?: boolean;
   tags?: string;
   bravoOrder?: number;
   unit?: string;
@@ -158,6 +159,10 @@ export interface ProductDTO {
   feature1?: string;
   feature2?: string;
   tierPrices?: ProductTierPriceDTO[];
+  averageRating?: number;
+  reviewCount?: number;
+  favoriteCount?: number;
+  favorited?: boolean;
 }
 
 export interface ProductTierPriceDTO {
@@ -182,6 +187,7 @@ export interface ProductRequest {
   attributeValueIds?: number[];
   isAppVisible?: boolean;
   isWebVisible?: boolean;
+  commissionEligible?: boolean;
   tags?: string;
   bravoOrder?: number;
   unit?: string;
@@ -284,11 +290,12 @@ export const productApi = {
     if (customerId) params += `${params ? '&' : '?'}customerId=${customerId}`;
     return fetchJSON<ProductDTO[]>(`/api/products${params}`);
   },
-  getPage: (params: { page?: number; size?: number; sort?: string; search?: string; agencyId?: number; customerId?: number; categoryId?: number }) => {
+  getPage: (params: { page?: number; size?: number; sort?: string; sortBy?: string; search?: string; agencyId?: number; customerId?: number; categoryId?: number }) => {
     const sp = new URLSearchParams();
     if (params.page !== undefined) sp.set('page', String(params.page));
     if (params.size !== undefined) sp.set('size', String(params.size));
     if (params.sort) sp.set('sort', params.sort);
+    if (params.sortBy) sp.set('sortBy', params.sortBy);
     if (params.search) sp.set('search', params.search);
     if (params.agencyId) sp.set('agencyId', String(params.agencyId));
     if (params.customerId) sp.set('customerId', String(params.customerId));
@@ -311,6 +318,11 @@ export const productApi = {
     fetchJSON<ProductDTO>(`/api/products/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
+    }),
+  updateCommissionEligible: (id: number, commissionEligible: boolean) =>
+    fetchJSON<ProductDTO>(`/api/products/${id}/commission-eligible`, {
+      method: 'PATCH',
+      body: JSON.stringify({ commissionEligible }),
     }),
   delete: (id: number) =>
     fetchJSON<any>(`/api/products/${id}`, {
@@ -559,4 +571,233 @@ export const facetedSearchApi = {
       method: 'POST',
       body: JSON.stringify({ attributeValueIds }),
     }),
+};
+
+export type ReviewStatus = 'VISIBLE' | 'HIDDEN';
+
+export interface ProductReviewDTO {
+  id: number;
+  productId?: number;
+  productName?: string;
+  productImageUrl?: string;
+  customerId?: number;
+  customerName?: string;
+  reviewerType?: string;
+  reviewerId?: number;
+  agencyId?: number;
+  agencyName?: string;
+  orderId?: number;
+  rating: number;
+  comment: string;
+  mediaUrls?: string[];
+  verifiedPurchase?: boolean;
+  status?: ReviewStatus;
+  adminReply?: string;
+  repliedAt?: string;
+  repliedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  mine?: boolean;
+}
+
+export interface ReviewStarBreakdownDTO {
+  star: number;
+  count: number;
+  percent: number;
+}
+
+export interface ProductReviewSummaryDTO {
+  productId: number;
+  averageRating: number;
+  totalReviews: number;
+  verifiedCount: number;
+  withMediaCount: number;
+  breakdown: ReviewStarBreakdownDTO[];
+  myReview?: ProductReviewDTO | null;
+  canReview: boolean;
+  hasVerifiedPurchase: boolean;
+}
+
+export interface FavoriteToggleResponse {
+  productId: number;
+  favorited: boolean;
+  favoriteCount: number;
+}
+
+export const reviewApi = {
+  getProductReviews: (
+    productId: number,
+    params?: {
+      rating?: number;
+      verifiedOnly?: boolean;
+      hasMedia?: boolean;
+      sortBy?: 'newest' | 'highest' | 'lowest';
+      page?: number;
+      size?: number;
+    }
+  ) => {
+    const query: string[] = [];
+    if (params?.rating) query.push(`rating=${params.rating}`);
+    if (params?.verifiedOnly) query.push('verifiedOnly=true');
+    if (params?.hasMedia) query.push('hasMedia=true');
+    if (params?.sortBy) query.push(`sortBy=${params.sortBy}`);
+    query.push(`page=${params?.page ?? 0}`);
+    query.push(`size=${params?.size ?? 10}`);
+    return fetchJSON<PageResponse<ProductReviewDTO>>(`/api/reviews/products/${productId}?${query.join('&')}`);
+  },
+
+  getProductSummary: (productId: number) =>
+    fetchJSON<ProductReviewSummaryDTO>(`/api/reviews/products/${productId}/summary`),
+
+  createProductReview: (productId: number, data: { rating: number; comment: string; mediaUrls?: string[]; orderId?: number }) =>
+    fetchJSON<ProductReviewDTO>(`/api/reviews/products/${productId}`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  updateProductReview: (reviewId: number, data: { rating: number; comment: string; mediaUrls?: string[]; orderId?: number }) =>
+    fetchJSON<ProductReviewDTO>(`/api/reviews/${reviewId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  deleteProductReview: (reviewId: number) =>
+    fetchJSON<void>(`/api/reviews/${reviewId}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const adminReviewApi = {
+  list: (params?: {
+    rating?: number;
+    status?: ReviewStatus;
+    unrepliedOnly?: boolean;
+    search?: string;
+    page?: number;
+    size?: number;
+  }) => {
+    const query: string[] = [];
+    if (params?.rating) query.push(`rating=${params.rating}`);
+    if (params?.status) query.push(`status=${params.status}`);
+    if (params?.unrepliedOnly) query.push('unrepliedOnly=true');
+    if (params?.search?.trim()) query.push(`search=${encodeURIComponent(params.search.trim())}`);
+    query.push(`page=${params?.page ?? 0}`);
+    query.push(`size=${params?.size ?? 20}`);
+    return fetchJSON<PageResponse<ProductReviewDTO>>(`/api/admin/reviews?${query.join('&')}`);
+  },
+
+  reply: (reviewId: number, adminReply: string) =>
+    fetchJSON<ProductReviewDTO>(`/api/admin/reviews/${reviewId}/reply`, {
+      method: 'PUT',
+      body: JSON.stringify({ adminReply }),
+    }),
+
+  updateStatus: (reviewId: number, status: ReviewStatus) =>
+    fetchJSON<ProductReviewDTO>(`/api/admin/reviews/${reviewId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+
+  delete: (reviewId: number) =>
+    fetchJSON<void>(`/api/admin/reviews/${reviewId}`, {
+      method: 'DELETE',
+    }),
+};
+
+export interface TopFavoriteProductDTO {
+  productId: number;
+  productCode: string;
+  productName: string;
+  imageUrl?: string | null;
+  categoryName?: string | null;
+  basePrice?: number | null;
+  favoriteCount: number;
+  averageRating: number;
+  reviewCount: number;
+}
+
+export interface FavoriteOverviewStatsDTO {
+  totalFavorites: number;
+  favoritedProductCount: number;
+  uniquePrincipalCount: number;
+  topProducts: TopFavoriteProductDTO[];
+}
+
+export interface FavoriteFanItemDTO {
+  principalType: 'USER' | 'AGENCY' | 'AGENCY_STAFF' | string;
+  principalId: number;
+  displayName: string;
+  subLabel?: string | null;
+  customerId?: number | null;
+  agencyId?: number | null;
+  favoritedAt: string;
+}
+
+export interface ProductFavoriteStatsDTO {
+  productId: number;
+  productName: string;
+  favoriteCount: number;
+  breakdownByType: Record<string, number>;
+  fans: FavoriteFanItemDTO[];
+}
+
+export interface CategoryFavoriteStatDTO {
+  categoryId?: number | null;
+  categoryName: string;
+  count: number;
+}
+
+export interface FavoriteProductItemDTO {
+  productId: number;
+  productCode: string;
+  productName: string;
+  imageUrl?: string | null;
+  categoryId?: number | null;
+  categoryName?: string | null;
+  basePrice?: number | null;
+  averageRating: number;
+  reviewCount: number;
+  favoriteCount: number;
+  favoritedAt: string;
+  actorLabel: string;
+}
+
+export interface PrincipalFavoriteStatsDTO {
+  targetType: 'CUSTOMER' | 'AGENCY' | string;
+  targetId: number;
+  targetName: string;
+  sourceScope: string;
+  totalFavorites: number;
+  uniqueProductCount: number;
+  topCategories: CategoryFavoriteStatDTO[];
+  items: FavoriteProductItemDTO[];
+}
+
+export const favoriteApi = {
+  getFavorites: (agencyId?: number, customerId?: number) => {
+    const query: string[] = [];
+    if (agencyId) query.push(`agencyId=${agencyId}`);
+    if (customerId) query.push(`customerId=${customerId}`);
+    const suffix = query.length > 0 ? `?${query.join('&')}` : '';
+    return fetchJSON<ProductDTO[]>(`/api/favorites${suffix}`);
+  },
+
+  getFavoriteIds: () => fetchJSON<number[]>('/api/favorites/ids'),
+
+  toggle: (productId: number) =>
+    fetchJSON<FavoriteToggleResponse>(`/api/favorites/${productId}/toggle`, {
+      method: 'POST',
+    }),
+
+  getOverviewStats: (limit = 5) =>
+    fetchJSON<FavoriteOverviewStatsDTO>(`/api/favorites/stats/overview?limit=${limit}`),
+
+  getProductStats: (productId: number) =>
+    fetchJSON<ProductFavoriteStatsDTO>(`/api/favorites/stats/products/${productId}`),
+
+  getCustomerStats: (customerId: number) =>
+    fetchJSON<PrincipalFavoriteStatsDTO>(`/api/favorites/stats/customers/${customerId}`),
+
+  getAgencyStats: (agencyId: number) =>
+    fetchJSON<PrincipalFavoriteStatsDTO>(`/api/favorites/stats/agencies/${agencyId}`),
 };

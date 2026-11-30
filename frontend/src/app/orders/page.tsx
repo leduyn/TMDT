@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import DataTable, { Column } from '@/components/ui/DataTable';
 import Badge, { BadgeType } from '@/components/ui/Badge';
 import GlassCard from '@/components/ui/GlassCard';
-import { Eye, Search, Filter, Plus, CheckCircle2, Truck, CreditCard, Settings, X } from 'lucide-react';
+import { Eye, Search, Filter, Plus, CheckCircle2, Truck, CreditCard, Settings, X, DollarSign } from 'lucide-react';
 import Pagination from '@/components/ui/Pagination';
 
 export default function OrdersPage() {
@@ -15,6 +15,8 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<OrderDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
+  const [filterCase, setFilterCase] = useState<string>('ALL');
+  const [filterSource, setFilterSource] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(0);
   const pageSize = 20;
@@ -74,7 +76,6 @@ export default function OrdersPage() {
     if (!user) return;
     setLoading(true);
     try {
-      // If Admin/Company, we can get all. But getMyOrders should also work and handle role-based filtering on backend.
       const data = (user.roles.includes('ROLE_ADMIN') || user.roles.includes('ROLE_COMPANY'))
         ? await orderApi.getAll()
         : await orderApi.getMyOrders();
@@ -91,41 +92,77 @@ export default function OrdersPage() {
     let label = status;
 
     switch (status) {
-      case 'NEW':
-      case 'PENDING':
+      case 'DRAFT':
+        type = 'info';
+        label = 'Nháp';
+        break;
+      case 'PENDING_APPROVAL':
         type = 'warning';
-        label = 'Chờ xử lý';
+        label = 'Chờ duyệt';
         break;
-      case 'PROCESSING':
+      case 'PENDING_CONFIRMATION':
+        type = 'warning';
+        label = 'Chờ xác nhận';
+        break;
+      case 'CONFIRMED':
+        type = 'info';
+        label = 'Đã xác nhận';
+        break;
+      case 'PACKING':
         type = 'primary';
-        label = 'Đang xử lý';
+        label = 'Soạn hàng';
         break;
+      case 'DELIVERING':
       case 'SHIPPING':
         type = 'primary';
         label = 'Đang giao hàng';
         break;
-      case 'PENDING_PAYMENT':
-        type = 'info';
-        label = 'Chờ thanh toán';
-        break;
+      case 'DELIVERED':
       case 'COMPLETED':
         type = 'success';
-        label = 'Hoàn thành';
+        label = 'Đã giao hàng';
         break;
       case 'CANCELLED':
         type = 'error';
         label = 'Đã hủy';
         break;
+      case 'DELETED':
+        type = 'info';
+        label = 'Đã xóa';
+        break;
+      case 'PENDING_PAYMENT':
+        type = 'warning';
+        label = 'Chờ thanh toán';
+        break;
       case 'RETURNED':
         type = 'error';
         label = 'Đã trả hàng';
+        break;
+      default:
+        type = 'info';
+        label = status;
         break;
     }
     return <Badge label={label} type={type} />;
   };
 
-  const getOrderTypeLabel = (type?: string) => {
-    return type === 'HEN_GIAO' ? 'Hẹn giao' : 'Giao ngay';
+  const getCaseBadge = (primaryCase?: string) => {
+    if (!primaryCase || primaryCase === 'Thỏa điều kiện') {
+      return <Badge label="Thỏa điều kiện" type="success" />;
+    }
+    if (primaryCase === 'Nợ quá hạn') {
+      return <Badge label="Nợ quá hạn" type="error" />;
+    }
+    if (primaryCase === 'Vượt hạn mức khả dụng') {
+      return <Badge label="Vượt HMKD" type="warning" />;
+    }
+    if (primaryCase === 'Kỳ hạn nợ = 0') {
+      return <Badge label="Kỳ hạn nợ = 0" type="warning" />;
+    }
+    if (primaryCase === 'Hỗ trợ phí giao hàng') {
+      return <Badge label="Hỗ trợ phí ship" type="primary" />;
+    }
+    return <Badge label={primaryCase} type="info" />;
   };
 
   const getOrderSourceLabel = (source?: string) => {
@@ -138,501 +175,341 @@ export default function OrdersPage() {
 
   const filteredOrders = orders.filter(o => {
     const matchesStatus = filterStatus === 'ALL' || o.status === filterStatus;
-    const matchesSearch = o.id.toString().includes(searchTerm) ||
-      o.customerName.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesStatus && matchesSearch;
+    const matchesCase = filterCase === 'ALL' || o.primaryCase === filterCase;
+    const matchesSource = filterSource === 'ALL' || getOrderSourceLabel(o.orderSource) === filterSource;
+    const searchLow = searchTerm.toLowerCase();
+    const matchesSearch =
+      o.id.toString().includes(searchLow) ||
+      (o.orderCode && o.orderCode.toLowerCase().includes(searchLow)) ||
+      (o.customerName && o.customerName.toLowerCase().includes(searchLow)) ||
+      (o.buyerName && o.buyerName.toLowerCase().includes(searchLow)) ||
+      (o.agencyName && o.agencyName.toLowerCase().includes(searchLow));
+    return matchesStatus && matchesCase && matchesSource && matchesSearch;
   });
 
   const totalPages = Math.ceil(filteredOrders.length / pageSize) || 1;
   const paginatedOrders = filteredOrders.slice(page * pageSize, (page + 1) * pageSize);
 
   const columns: Column<OrderDTO>[] = [
-    { header: 'Mã đơn', key: 'id', render: (o) => <strong>#{o.id}</strong> },
-    { header: 'Ngày đặt', key: 'orderDate', render: (o) => new Date(o.orderDate).toLocaleDateString('vi-VN') },
-    { header: 'Người mua', key: 'customerName' },
-    { header: 'Khách hàng xử lý', key: 'agencyName', render: (o) => o.agencyName || <span style={{ color: 'var(--text-muted)' }}>Trực tiếp</span> },
-    { header: 'Người tạo', key: 'createdByName', render: (o) => o.createdByName || 'N/A' },
-    { header: 'Nguồn', key: 'orderSource', align: 'center', render: (o) => getOrderSourceLabel(o.orderSource) },
-    { header: 'Loại', key: 'orderType', align: 'center', render: (o) => getOrderTypeLabel(o.orderType) },
-    { header: 'Tổng tiền', key: 'totalAmount', align: 'right', render: (o) => <span style={{ fontWeight: 600 }}>{o.totalAmount?.toLocaleString()}đ</span> },
-    { header: 'Trạng thái', key: 'status', align: 'center', render: (o) => getStatusBadge(o.status) },
     {
-      header: 'Cập nhật',
-      key: 'updatedDate',
-      render: (o) => o.updatedDate ? new Date(o.updatedDate).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '---'
+      header: 'Mã đơn',
+      key: 'id',
+      render: (o) => (
+        <div>
+          <strong style={{ color: 'var(--primary)' }}>{o.orderCode || `#${o.id}`}</strong>
+          {o.orderCode && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>ID: #{o.id}</div>}
+        </div>
+      )
+    },
+    {
+      header: 'Ngày đặt',
+      key: 'orderDate',
+      render: (o) => new Date(o.orderDate).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })
+    },
+    {
+      header: 'Khách hàng (Đại lý)',
+      key: 'agencyName',
+      render: (o) => o.agencyName || <span style={{ color: 'var(--text-muted)' }}>Trực tiếp</span>
+    },
+    {
+      header: 'Người mua (NM)',
+      key: 'buyerName',
+      render: (o) => (
+        <div>
+          <div>{o.buyerName || o.customerName || '—'}</div>
+          {o.buyerTaxCode && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>MST: {o.buyerTaxCode}</div>}
+        </div>
+      )
+    },
+    {
+      header: 'Trường hợp',
+      key: 'primaryCase',
+      align: 'center',
+      render: (o) => getCaseBadge(o.primaryCase)
+    },
+    {
+      header: 'Phí ship',
+      key: 'shippingFee',
+      align: 'right',
+      render: (o) => (
+        <div>
+          <span>{(o.shippingFee || o.deliveryFee || 0).toLocaleString()}đ</span>
+          {o.shippingRefundAmount && o.shippingRefundAmount > 0 ? (
+            <div style={{ fontSize: '0.75rem', color: 'var(--success)' }}>Hoàn: -{o.shippingRefundAmount.toLocaleString()}đ</div>
+          ) : null}
+        </div>
+      )
+    },
+    {
+      header: 'Tổng tiền',
+      key: 'totalAmount',
+      align: 'right',
+      render: (o) => <strong style={{ color: 'var(--primary-dark, #4f46e5)' }}>{o.totalAmount?.toLocaleString()}đ</strong>
+    },
+    {
+      header: 'Nguồn',
+      key: 'orderSource',
+      align: 'center',
+      render: (o) => (
+        <span style={{
+          display: 'inline-block',
+          padding: '2px 8px',
+          borderRadius: 6,
+          fontSize: '0.8rem',
+          fontWeight: 600,
+          background: getOrderSourceLabel(o.orderSource) === 'App' ? '#e0e7ff' : '#f3f4f6',
+          color: getOrderSourceLabel(o.orderSource) === 'App' ? '#3730a3' : '#374151'
+        }}>
+          {getOrderSourceLabel(o.orderSource)}
+        </span>
+      )
+    },
+    {
+      header: 'Trạng thái',
+      key: 'status',
+      align: 'center',
+      render: (o) => getStatusBadge(o.status)
     },
     {
       header: 'Thao tác',
       key: 'actions',
       align: 'right',
-      render: (o) => {
-        const canUpdate = user?.roles.some(r => ['ROLE_ADMIN', 'ROLE_COMPANY'].includes(r));
-        return (
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            {canUpdate && (o.status === 'PENDING' || o.status === 'NEW') && (
-              <button
-                onClick={() => handleUpdateStatus(o.id, 'PROCESSING')}
-                className="btn-quick-success"
-                title="Xác nhận & Xử lý"
-              >
-                <CheckCircle2 size={16} />
-              </button>
-            )}
-            {canUpdate && o.status === 'PROCESSING' && (
-              <button
-                onClick={() => handleUpdateStatus(o.id, 'COMPLETED')}
-                className="btn-quick-success"
-                title="Hoàn thành"
-              >
-                <Truck size={16} />
-              </button>
-            )}
-            {canUpdate && o.status === 'PENDING_PAYMENT' && (
-              <button
-                onClick={() => handleConfirmPayment(o.id)}
-                className="btn-quick-success"
-                title="Xác nhận thanh toán"
-              >
-                <CreditCard size={16} />
-              </button>
-            )}
-            <Link href={`/orders/${o.id}`} className="btn-icon" title="Xem chi tiết">
-              <Eye size={18} />
-            </Link>
-          </div>
-        );
-      }
+      render: (o) => (
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <Link href={`/orders/${o.id}`} className="btn-icon" title="Xem chi tiết đơn hàng">
+            <Eye size={18} />
+          </Link>
+        </div>
+      )
     }
   ];
 
-  const handleUpdateStatus = async (id: number, newStatus: string) => {
-    if (!confirm(`Bạn có chắc muốn chuyển trạng thái đơn hàng sang ${newStatus}?`)) return;
-    try {
-      await orderApi.updateStatus(id, newStatus);
-      fetchOrders();
-    } catch (error) {
-      alert('Cập nhật thất bại: ' + error);
-    }
-  };
-
-  const handleConfirmPayment = async (id: number) => {
-    if (!confirm('Xác nhận thanh toán cho đơn hàng này?')) return;
-    try {
-      await orderApi.confirmPayment(id);
-      fetchOrders();
-    } catch (error) {
-      alert('Xác nhận thanh toán thất bại: ' + error);
-    }
-  };
-
   return (
-    <div className="container">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+    <div className="container" style={{ padding: '24px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ marginBottom: 4 }}>Quản lý đơn hàng</h1>
-          <p style={{ color: 'var(--text-secondary)' }}>Theo dõi và xử lý đơn hàng của hệ thống</p>
+          <h1 style={{ marginBottom: 4, fontSize: '1.75rem', fontWeight: 700 }}>Quản lý đơn hàng</h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Theo dõi luồng đơn hàng, trạng thái duyệt và đồng bộ công nợ</p>
         </div>
-        {(canManageConfig || user?.roles.includes('ROLE_COMPANY') || user?.roles.includes('ROLE_AGENCY') || user?.roles.includes('ROLE_ADMIN')) && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            {canManageConfig && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          {canManageConfig && (
+            <>
+              <Link
+                href="/orders/shipping-fees"
+                className="btn-secondary"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 14px',
+                  borderRadius: 8,
+                  textDecoration: 'none',
+                  border: '1px solid var(--border-color)',
+                  fontWeight: 500
+                }}
+              >
+                <DollarSign size={18} />
+                Phí giao hàng & Hoàn phí
+              </Link>
               <button
                 onClick={openTimeoutModal}
                 className="btn-settings"
-                style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 14px',
+                  borderRadius: 8,
+                  border: '1px solid var(--border-color)',
+                  background: 'none',
+                  cursor: 'pointer',
+                  fontWeight: 500
+                }}
               >
                 <Settings size={18} />
-                Thiết lập thời gian chờ
+                Thời gian chờ
               </button>
-            )}
-            {(user?.roles.includes('ROLE_COMPANY') || user?.roles.includes('ROLE_AGENCY') || user?.roles.includes('ROLE_ADMIN')) && (
-              <Link href="/orders/create" className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Plus size={18} />
-                Tạo đơn mới
-              </Link>
-            )}
-          </div>
-        )}
+            </>
+          )}
+          <Link
+            href="/orders/create"
+            className="btn-primary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '8px 16px',
+              borderRadius: 8,
+              textDecoration: 'none',
+              background: 'var(--primary, #4f46e5)',
+              color: '#fff',
+              fontWeight: 600
+            }}
+          >
+            <Plus size={18} />
+            Tạo đơn mới
+          </Link>
+        </div>
       </div>
 
-      <GlassCard style={{ padding: 20, marginBottom: 24 }}>
-        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
-            <Search size={18} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+      <GlassCard style={{ marginBottom: 20, padding: 16 }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ flex: 1, minWidth: 260, position: 'relative' }}>
+            <Search size={18} style={{ position: 'absolute', left: 12, top: 11, color: 'var(--text-muted)' }} />
             <input
               type="text"
-              placeholder="Tìm theo mã đơn, Người mua..."
-              className="form-input"
-              style={{ paddingLeft: 40 }}
+              placeholder="Tìm theo Mã đơn, Đại lý, Người mua, MST..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '8px 12px 8px 38px',
+                borderRadius: 8,
+                border: '1px solid var(--border-color)',
+                outline: 'none',
+                fontSize: '0.9rem'
+              }}
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Filter size={18} style={{ color: 'var(--text-muted)' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Trạng thái:</span>
             <select
-              className="form-input"
-              style={{ width: 180 }}
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
+              style={{
+                padding: '8px 12px',
+                borderRadius: 8,
+                border: '1px solid var(--border-color)',
+                fontSize: '0.85rem'
+              }}
             >
               <option value="ALL">Tất cả trạng thái</option>
-              <option value="NEW">Mới / Chờ xử lý</option>
-              <option value="PROCESSING">Đang xử lý</option>
-              <option value="SHIPPING">Đang giao hàng</option>
-              <option value="PENDING_PAYMENT">Chờ thanh toán</option>
-              <option value="COMPLETED">Hoàn thành</option>
+              <option value="DRAFT">Nháp</option>
+              <option value="PENDING_APPROVAL">Chờ duyệt (CMS)</option>
+              <option value="PENDING_CONFIRMATION">Chờ xác nhận (App)</option>
+              <option value="CONFIRMED">Đã xác nhận</option>
+              <option value="PACKING">Soạn hàng</option>
+              <option value="DELIVERING">Đang giao hàng</option>
+              <option value="DELIVERED">Đã giao hàng</option>
               <option value="CANCELLED">Đã hủy</option>
-              <option value="RETURNED">Đã trả hàng</option>
+              <option value="DELETED">Đã xóa</option>
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Trường hợp:</span>
+            <select
+              value={filterCase}
+              onChange={(e) => setFilterCase(e.target.value)}
+              style={{
+                padding: '8px 12px',
+                borderRadius: 8,
+                border: '1px solid var(--border-color)',
+                fontSize: '0.85rem'
+              }}
+            >
+              <option value="ALL">Tất cả trường hợp</option>
+              <option value="Thỏa điều kiện">Thỏa điều kiện</option>
+              <option value="Nợ quá hạn">Nợ quá hạn</option>
+              <option value="Vượt hạn mức khả dụng">Vượt HMKD</option>
+              <option value="Kỳ hạn nợ = 0">Kỳ hạn nợ = 0</option>
+              <option value="Hỗ trợ phí giao hàng">Hỗ trợ phí giao hàng</option>
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Nguồn:</span>
+            <select
+              value={filterSource}
+              onChange={(e) => setFilterSource(e.target.value)}
+              style={{
+                padding: '8px 12px',
+                borderRadius: 8,
+                border: '1px solid var(--border-color)',
+                fontSize: '0.85rem'
+              }}
+            >
+              <option value="ALL">Tất cả nguồn</option>
+              <option value="App">App</option>
+              <option value="CMS">CMS</option>
             </select>
           </div>
         </div>
       </GlassCard>
 
-      <DataTable
-        data={paginatedOrders}
-        columns={columns}
-        loading={loading}
-        emptyMessage="Không tìm thấy đơn hàng nào"
-        page={page}
-        totalPages={totalPages}
-        onPageChange={setPage}
-      />
+      <GlassCard style={{ padding: 0, overflow: 'hidden' }}>
+        <DataTable
+          columns={columns}
+          data={paginatedOrders}
+          loading={loading}
+          emptyMessage="Không tìm thấy đơn hàng nào phù hợp điều kiện lọc."
+        />
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+        />
+      </GlassCard>
 
+      {/* Modal Timeout Config */}
       {showTimeoutModal && (
-        <div className="modal-overlay" onClick={() => !timeoutSaving && setShowTimeoutModal(false)}>
-          <div className="modal-box" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>
-                  Thiết lập thời gian chờ đơn hàng
-                </h3>
-                <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                  Cấu hình thời gian hệ thống tự động duyệt hoặc hủy đơn hàng
-                </p>
-              </div>
-              <button
-                onClick={() => setShowTimeoutModal(false)}
-                className="modal-close"
-                disabled={timeoutSaving}
-                title="Đóng"
-              >
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
+        }}>
+          <div style={{
+            background: 'var(--bg-card, #fff)', borderRadius: 12, padding: 24,
+            maxWidth: 480, width: '90%', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h3 style={{ margin: 0 }}>Cấu hình thời gian chờ đơn hàng</h3>
+              <button onClick={() => setShowTimeoutModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
                 <X size={20} />
               </button>
             </div>
-
-            {timeoutLoading ? (
-              <div className="modal-loading">
-                <div className="spinner" />
+            {timeoutError && <div style={{ color: 'red', marginBottom: 12, fontSize: '0.85rem' }}>{timeoutError}</div>}
+            {timeoutMessage && <div style={{ color: 'green', marginBottom: 12, fontSize: '0.85rem' }}>{timeoutMessage}</div>}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <label style={{ fontSize: '0.85rem', fontWeight: 600 }}>Thời gian chờ duyệt đơn mới (phút):</label>
+                <input
+                  type="number"
+                  value={timeoutConfig.newOrderApprovalMinutes}
+                  onChange={(e) => setTimeoutConfig({ ...timeoutConfig, newOrderApprovalMinutes: parseInt(e.target.value) || 0 })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-color)', marginTop: 4 }}
+                />
               </div>
-            ) : (
-              <div className="modal-body">
-                {timeoutError && !timeoutMessage && (
-                  <div className="modal-alert error">{timeoutError}</div>
-                )}
-                {timeoutMessage && (
-                  <div className="modal-alert success">{timeoutMessage}</div>
-                )}
-
-                <div className="timeout-field">
-                  <label className="timeout-label">
-                    Thời gian duyệt đơn chờ xác nhận <span className="timeout-unit">(phút)</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={1440}
-                    className="form-input"
-                    value={timeoutConfig.newOrderApprovalMinutes}
-                    onChange={e => setTimeoutConfig({ ...timeoutConfig, newOrderApprovalMinutes: Number(e.target.value) })}
-                  />
-                  <p className="timeout-hint">
-                    Đơn ở trạng thái <strong>chờ xác nhận</strong> quá thời gian này đơn sẽ tự động hủy và hoàn kho.
-                  </p>
-                </div>
-
-                <div className="timeout-field">
-                  <label className="timeout-label">
-                    Thời gian duyệt đơn chờ duyệt <span className="timeout-unit">(phút)</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={1440}
-                    className="form-input"
-                    value={timeoutConfig.pendingOrderApprovalMinutes}
-                    onChange={e => setTimeoutConfig({ ...timeoutConfig, pendingOrderApprovalMinutes: Number(e.target.value) })}
-                  />
-                  <p className="timeout-hint">
-                    Đơn ở trạng thái <strong>chờ duyệt</strong> quá thời gian này sẽ được tự động hủy và hoàn kho.
-                  </p>
-                </div>
-
-                <div className="timeout-field">
-                  <label className="timeout-label">
-                    Thời gian hủy đặt lại từ App <span className="timeout-unit">(phút)</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={1440}
-                    className="form-input"
-                    value={timeoutConfig.reorderCancelMinutes}
-                    onChange={e => setTimeoutConfig({ ...timeoutConfig, reorderCancelMinutes: Number(e.target.value) })}
-                  />
-                  <p className="timeout-hint">
-                    Khoảng thời gian cho phép khách hàng <strong>Đặt lại</strong> (hủy đơn cũ & copy sang giỏ hàng)
-                    trên App kể từ lúc đặt hàng.
-                  </p>
-                </div>
+              <div>
+                <label style={{ fontSize: '0.85rem', fontWeight: 600 }}>Thời gian chờ xác nhận công nợ (phút):</label>
+                <input
+                  type="number"
+                  value={timeoutConfig.pendingOrderApprovalMinutes}
+                  onChange={(e) => setTimeoutConfig({ ...timeoutConfig, pendingOrderApprovalMinutes: parseInt(e.target.value) || 0 })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-color)', marginTop: 4 }}
+                />
               </div>
-            )}
-
-            <div className="modal-footer">
-              <button
-                onClick={() => setShowTimeoutModal(false)}
-                className="modal-btn cancel"
-                disabled={timeoutSaving}
-              >
-                Hủy
+              <div>
+                <label style={{ fontSize: '0.85rem', fontWeight: 600 }}>Thời gian hủy/đặt lại từ App (phút):</label>
+                <input
+                  type="number"
+                  value={timeoutConfig.reorderCancelMinutes}
+                  onChange={(e) => setTimeoutConfig({ ...timeoutConfig, reorderCancelMinutes: parseInt(e.target.value) || 0 })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-color)', marginTop: 4 }}
+                />
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
+              <button onClick={() => setShowTimeoutModal(false)} className="btn-secondary" style={{ padding: '8px 16px', borderRadius: 6 }}>
+                Đóng
               </button>
-              <button
-                onClick={handleSaveTimeout}
-                className="modal-btn save"
-                disabled={timeoutSaving || timeoutLoading}
-              >
-                {timeoutSaving ? 'Đang lưu...' : 'Lưu cài đặt'}
+              <button onClick={handleSaveTimeout} disabled={timeoutSaving} className="btn-primary" style={{ padding: '8px 16px', borderRadius: 6 }}>
+                {timeoutSaving ? 'Đang lưu...' : 'Lưu cấu hình'}
               </button>
             </div>
           </div>
         </div>
       )}
-
-      <style jsx>{`
-        .btn-primary {
-          padding: 10px 20px;
-          background: var(--primary);
-          color: white;
-          border: none;
-          border-radius: 8px;
-          font-weight: 500;
-          cursor: pointer;
-          transition: all 0.2s;
-          text-decoration: none;
-        }
-        .btn-primary:hover {
-          background: var(--primary-dark);
-        }
-        .btn-settings {
-          padding: 10px 20px;
-          background: rgba(99,102,241,0.1);
-          color: var(--accent);
-          border: 1px solid rgba(99,102,241,0.3);
-          border-radius: 8px;
-          font-weight: 500;
-          cursor: pointer;
-          transition: all 0.2s;
-        }
-        .btn-settings:hover {
-          background: var(--primary);
-          color: white;
-          border-color: var(--primary);
-        }
-        .modal-overlay {
-          position: fixed;
-          inset: 0;
-          background: rgba(0,0,0,0.55);
-          backdrop-filter: blur(2px);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          z-index: 1000;
-          padding: 16px;
-        }
-        .modal-box {
-          width: 100%;
-          max-width: 520px;
-          max-height: 90vh;
-          overflow-y: auto;
-          background: var(--bg-card);
-          border: 1px solid var(--border);
-          border-radius: 16px;
-          box-shadow: 0 24px 48px rgba(0,0,0,0.45);
-        }
-        .modal-header {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 12px;
-          padding: 20px 24px;
-          border-bottom: 1px solid var(--border);
-        }
-        .modal-close {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 32px;
-          height: 32px;
-          border-radius: 8px;
-          border: 1px solid var(--border);
-          background: var(--bg-secondary);
-          color: var(--text-secondary);
-          cursor: pointer;
-          transition: all 0.2s;
-        }
-        .modal-close:hover {
-          background: rgba(239,68,68,0.1);
-          color: #ef4444;
-          border-color: rgba(239,68,68,0.4);
-        }
-        .modal-body {
-          padding: 20px 24px;
-          display: flex;
-          flex-direction: column;
-          gap: 18px;
-        }
-        .modal-loading {
-          padding: 40px;
-          display: flex;
-          justify-content: center;
-        }
-        .spinner {
-          width: 28px;
-          height: 28px;
-          border: 3px solid var(--border);
-          border-top-color: var(--accent);
-          border-radius: 50%;
-          animation: spin 0.8s linear infinite;
-        }
-        .modal-alert {
-          padding: 10px 14px;
-          border-radius: 8px;
-          font-size: 0.85rem;
-          font-weight: 500;
-        }
-        .modal-alert.error {
-          background: rgba(239,68,68,0.12);
-          border: 1px solid rgba(239,68,68,0.3);
-          color: #ef4444;
-        }
-        .modal-alert.success {
-          background: rgba(16,185,129,0.12);
-          border: 1px solid rgba(16,185,129,0.3);
-          color: #10b981;
-        }
-        .timeout-field {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-        }
-        .timeout-label {
-          font-size: 0.88rem;
-          font-weight: 600;
-          color: var(--text-primary);
-        }
-        .timeout-unit {
-          color: var(--text-muted);
-          font-weight: 500;
-        }
-        .timeout-hint {
-          margin: 0;
-          font-size: 0.78rem;
-          color: var(--text-secondary);
-          line-height: 1.5;
-        }
-        .modal-footer {
-          display: flex;
-          justify-content: flex-end;
-          gap: 12px;
-          padding: 16px 24px;
-          border-top: 1px solid var(--border);
-        }
-        .modal-btn {
-          padding: 10px 24px;
-          border-radius: 8px;
-          font-weight: 600;
-          font-size: 0.9rem;
-          cursor: pointer;
-          transition: all 0.2s;
-        }
-        .modal-btn.cancel {
-          background: var(--bg-secondary);
-          border: 1px solid var(--border);
-          color: var(--text-secondary);
-        }
-        .modal-btn.cancel:hover {
-          color: var(--text-primary);
-          border-color: var(--text-muted);
-        }
-        .modal-btn.save {
-          background: linear-gradient(135deg, #6366f1, #8b5cf6);
-          border: none;
-          color: white;
-          box-shadow: 0 4px 14px rgba(99,102,241,0.4);
-        }
-        .modal-btn.save:disabled {
-          opacity: 0.6;
-          cursor: not-allowed;
-          box-shadow: none;
-        }
-        .modal-btn.cancel:disabled {
-          opacity: 0.6;
-          cursor: not-allowed;
-        }
-        .modal-box .form-input {
-          width: 100%;
-          padding: 10px 14px;
-          border-radius: 8px;
-          border: 1.5px solid var(--border);
-          background: var(--bg-secondary);
-          color: var(--text-primary);
-          font-size: 0.95rem;
-          outline: none;
-          transition: border-color 0.2s;
-        }
-        .modal-box .form-input:focus {
-          border-color: var(--accent);
-        }
-        .modal-box .form-input::placeholder {
-          color: var(--text-muted);
-        }
-        .btn-icon {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 36px;
-          height: 36px;
-          border-radius: 8px;
-          background: rgba(255,255,255,0.05);
-          border: 1px solid var(--border);
-          color: var(--text-secondary);
-          transition: all 0.2s;
-        }
-        .btn-icon:hover {
-          background: var(--primary-light);
-          color: white;
-          border-color: var(--primary);
-        }
-        .btn-quick-success {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 36px;
-          height: 36px;
-          border-radius: 8px;
-          background: rgba(34, 197, 94, 0.1);
-          border: 1px solid rgba(34, 197, 94, 0.2);
-          color: #22c55e;
-          cursor: pointer;
-          transition: all 0.2s;
-        }
-        .btn-quick-success:hover {
-          background: #22c55e;
-          color: white;
-          border-color: #22c55e;
-        }
-      `}</style>
     </div>
   );
 }
-

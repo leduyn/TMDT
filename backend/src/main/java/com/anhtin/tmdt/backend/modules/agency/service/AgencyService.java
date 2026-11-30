@@ -1,5 +1,6 @@
 package com.anhtin.tmdt.backend.modules.agency.service;
 
+import com.anhtin.tmdt.backend.modules.activationincentive.service.ActivationIncentiveEvaluationService;
 import com.anhtin.tmdt.backend.modules.agency.dto.*;
 import com.anhtin.tmdt.backend.modules.agency.entity.*;
 import com.anhtin.tmdt.backend.modules.agency.repository.*;
@@ -7,9 +8,13 @@ import com.anhtin.tmdt.backend.modules.common.dto.CategoryDTO;
 import com.anhtin.tmdt.backend.modules.customer.entity.Customer;
 import com.anhtin.tmdt.backend.modules.customer.repository.CustomerRepository;
 import com.anhtin.tmdt.backend.modules.credit.service.CreditService;
+import com.anhtin.tmdt.backend.modules.credit.service.DebtSettlementEngine;
 import com.anhtin.tmdt.backend.modules.credit.entity.DepositContract;
 import com.anhtin.tmdt.backend.modules.credit.repository.DepositContractRepository;
 import com.anhtin.tmdt.backend.modules.credit.dto.CreditTermsRequest;
+import com.anhtin.tmdt.backend.modules.order.entity.Order;
+import com.anhtin.tmdt.backend.modules.order.repository.OrderRepository;
+import com.anhtin.tmdt.backend.modules.rebate.repository.AgencyRebateParticipantRepository;
 import com.anhtin.tmdt.backend.modules.product.entity.Category;
 import com.anhtin.tmdt.backend.modules.product.repository.CategoryRepository;
 import com.anhtin.tmdt.backend.security.services.AgencyUserDetails;
@@ -50,6 +55,9 @@ public class AgencyService {
     private AgencyCustomerAssignmentRepository agencyCustomerAssignmentRepository;
 
     @Autowired
+    private ActivationIncentiveEvaluationService activationIncentiveEvaluationService;
+
+    @Autowired
     private CategoryRepository categoryRepository;
 
     @Autowired
@@ -60,6 +68,15 @@ public class AgencyService {
 
     @Autowired
     private AgencyCategoryOpenHistoryRepository openHistoryRepository;
+
+    @Autowired
+    private DebtSettlementEngine debtSettlementEngine;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private AgencyRebateParticipantRepository rebateParticipantRepository;
 
 
     private java.util.concurrent.atomic.AtomicLong contractSeq = new java.util.concurrent.atomic.AtomicLong(0);
@@ -127,6 +144,7 @@ public class AgencyService {
         agency.setReceiverPhone(request.getReceiverPhone());
         agency.setNickname(request.getNickname());
         agency.setPhone(request.getPhone());
+        agency.setEmail(request.getEmail());
         agency.setPassword(passwordEncoder.encode(request.getPassword()));
         agency.setStatus(com.anhtin.tmdt.backend.modules.agency.entity.AgencyStatus.PENDING);
         agency.setActive(false);
@@ -160,6 +178,7 @@ public class AgencyService {
         agency.setReceiverPhone(request.getReceiverPhone());
         agency.setNickname(request.getNickname());
         agency.setPhone(request.getPhone());
+        agency.setEmail(request.getEmail());
         if (request.getPassword() != null) {
             agency.setPassword(passwordEncoder.encode(request.getPassword()));
         }
@@ -176,6 +195,11 @@ public class AgencyService {
         Agency savedAgency = agencyRepository.save(agency);
         autoCreateCustomer(savedAgency);
         creditService.initializeCredit(savedAgency);
+        if (savedAgency.getType() == AgencyType.WHOLESALE) {
+            try {
+                activationIncentiveEvaluationService.evaluateAndEnrollAgency(savedAgency.getId());
+            } catch (Exception ignored) {}
+        }
         return new AgencyDTO(savedAgency);
     }
 
@@ -302,6 +326,7 @@ public class AgencyService {
             }
             if (request.getName() != null) agency.setName(request.getName());
             if (request.getPhone() != null) agency.setPhone(request.getPhone());
+            if (request.getEmail() != null) agency.setEmail(request.getEmail());
             if (request.getRepresentativeName() != null) agency.setRepresentativeName(request.getRepresentativeName());
             if (request.getShippingAddress() != null) agency.setShippingAddress(request.getShippingAddress());
             if (request.getBillingAddress() != null) agency.setBillingAddress(request.getBillingAddress());
@@ -320,6 +345,7 @@ public class AgencyService {
             if (request.getReceiverPhone() != null) agency.setReceiverPhone(request.getReceiverPhone());
             if (request.getNickname() != null) agency.setNickname(request.getNickname());
             if (request.getPhone() != null) agency.setPhone(request.getPhone());
+            if (request.getEmail() != null) agency.setEmail(request.getEmail());
             if (request.getAvatarUrl() != null) agency.setAvatarUrl(request.getAvatarUrl());
             if (request.getPassword() != null && !request.getPassword().isBlank()) {
                 agency.setPassword(passwordEncoder.encode(request.getPassword()));
@@ -537,49 +563,223 @@ public class AgencyService {
         return result;
     }
 
+    private static final Set<String> ACTIVE_ORDER_STATUSES = Set.of(
+            "NEW", "PENDING", "PENDING_PAYMENT", "PENDING_CONFIRMATION", "PENDING_APPROVAL",
+            "CONFIRMED", "PACKING", "PROCESSING", "DELIVERING", "SHIPPING"
+    );
+
+    private String resolveEffectiveStatus(AgencyTypeChangeHistory h) {
+        if (h.getStatus() != null && !h.getStatus().isBlank()) {
+            return h.getStatus().trim().toUpperCase();
+        }
+        String legacy = h.getReason() != null ? h.getReason().trim().toUpperCase() : "";
+        if ("PENDING".equals(legacy) || "APPROVED".equals(legacy) || "REJECTED".equals(legacy) || "CANCELLED".equals(legacy)) {
+            return legacy;
+        }
+        return "APPROVED";
+    }
+
+    private String resolveDirection(AgencyTypeChangeHistory h) {
+        if (h.getDirection() != null && !h.getDirection().isBlank()) {
+            return h.getDirection().trim().toUpperCase();
+        }
+        if ("WHOLESALE".equalsIgnoreCase(h.getNewType())) return "UPGRADE";
+        if ("RETAIL".equalsIgnoreCase(h.getNewType())) return "DOWNGRADE";
+        return "UPGRADE";
+    }
+
+    private AgencyTypeChangeHistoryDTO toTypeHistoryDTO(AgencyTypeChangeHistory h) {
+        String effectiveStatus = resolveEffectiveStatus(h);
+        String direction = resolveDirection(h);
+        AgencyTypeChangeHistoryDTO dto = new AgencyTypeChangeHistoryDTO(
+                h.getId(),
+                h.getAgencyId(),
+                h.getOldType(),
+                h.getNewType(),
+                h.getChangedByName(),
+                effectiveStatus,
+                h.getCreatedAt()
+        );
+        dto.setStatus(effectiveStatus);
+        dto.setDirection(direction);
+        dto.setRequestReason(h.getRequestReason());
+        dto.setRejectReason(h.getRejectReason());
+        dto.setRequestedByName(h.getRequestedByName());
+        dto.setReviewedByName(h.getReviewedByName());
+        dto.setReviewedAt(h.getReviewedAt());
+        dto.setTermsVersion(h.getTermsVersion());
+        dto.setDebtSnapshot(h.getDebtSnapshot());
+        dto.setGuaranteeSnapshot(h.getGuaranteeSnapshot());
+        return dto;
+    }
+
+    public Map<String, Object> getTypeSwitchStatus(Long agencyId) {
+        Agency agency = agencyRepository.findById(agencyId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy đại lý"));
+
+        List<AgencyTypeChangeHistoryDTO> history = getTypeHistory(agencyId);
+        AgencyTypeChangeHistoryDTO pendingRequest = history.stream()
+                .filter(h -> "PENDING".equals(h.getStatus()))
+                .findFirst()
+                .orElse(null);
+
+        AgencyTypeChangeHistoryDTO lastRejectedRequest = null;
+        String latestStatus = "NONE";
+        if (pendingRequest != null) {
+            latestStatus = "PENDING";
+        } else if (!history.isEmpty()) {
+            latestStatus = history.get(0).getStatus();
+            if ("REJECTED".equals(latestStatus)) {
+                lastRejectedRequest = history.get(0);
+            }
+        }
+
+        // Thống kê tác động (công nợ, TBL, đơn đang xử lý, CT chiết khấu)
+        Map<String, Double> financial = debtSettlementEngine.getAgencyDebtAndGuaranteeSnapshot(agencyId);
+        List<Order> agencyOrders = orderRepository.findByAgencyId(agencyId);
+        long activeOrderCount = agencyOrders.stream()
+                .filter(o -> o.getStatus() != null && ACTIVE_ORDER_STATUSES.contains(o.getStatus().toUpperCase()))
+                .count();
+        long activeRebateCount = rebateParticipantRepository.findActiveByAgencyId(agencyId).size();
+
+        Map<String, Object> impactSummary = new java.util.LinkedHashMap<>();
+        impactSummary.put("totalDebt", financial.getOrDefault("totalDebt", 0.0));
+        impactSummary.put("guaranteeBalance", financial.getOrDefault("guaranteeBalance", 0.0));
+        impactSummary.put("estimatedOffsetAmount", financial.getOrDefault("estimatedOffsetAmount", 0.0));
+        impactSummary.put("remainingDebtAfterOffset", financial.getOrDefault("remainingDebtAfterOffset", 0.0));
+        impactSummary.put("activeOrderCount", activeOrderCount);
+        impactSummary.put("activeRebateProgramCount", activeRebateCount);
+
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("type", agency.getType() != null ? agency.getType().name() : "RETAIL");
+        result.put("upgradeStatus", latestStatus);
+        result.put("pendingRequest", pendingRequest);
+        result.put("lastRejectedRequest", lastRejectedRequest);
+        result.put("canRequest", pendingRequest == null);
+        result.put("impactSummary", impactSummary);
+        result.put("history", history);
+        return result;
+    }
+
     @Transactional
     public void requestUpgrade(Long agencyId) {
+        UpgradeRequest req = new UpgradeRequest();
+        req.setTargetType(AgencyType.WHOLESALE.name());
+        req.setAgreedToTerms(true);
+        req.setTermsVersion("1");
+        requestTypeChange(agencyId, null, req);
+    }
+
+    @Transactional
+    public AgencyTypeChangeHistoryDTO requestTypeChange(Long agencyId, String requesterName, UpgradeRequest req) {
         Agency agency = agencyRepository.findById(agencyId)
-                .orElseThrow(() -> new RuntimeException("Agency not found"));
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy đại lý"));
 
-        if (agency.getType() == AgencyType.WHOLESALE) {
-            throw new RuntimeException("Agency already WHOLESALE");
+        String rawTarget = (req != null && req.getTargetType() != null && !req.getTargetType().isBlank())
+                ? req.getTargetType().trim().toUpperCase()
+                : AgencyType.WHOLESALE.name();
+
+        AgencyType targetType;
+        try {
+            targetType = AgencyType.valueOf(rawTarget);
+        } catch (IllegalArgumentException ex) {
+            throw new RuntimeException("Loại tài khoản mục tiêu không hợp lệ: " + rawTarget);
         }
 
-        AgencyTypeChangeHistory existingPending = typeChangeHistoryRepository
+        if (agency.getType() == targetType) {
+            throw new RuntimeException(targetType == AgencyType.WHOLESALE
+                    ? "Tài khoản của bạn hiện đã là Khách sỉ (WHOLESALE)"
+                    : "Tài khoản của bạn hiện đã là Khách lẻ (RETAIL)");
+        }
+
+        if (req != null && !req.isAgreedToTerms()) {
+            throw new RuntimeException("Vui lòng đọc và đồng ý với điều khoản trước khi gửi yêu cầu");
+        }
+
+        boolean hasPending = typeChangeHistoryRepository
                 .findByAgencyIdOrderByCreatedAtDesc(agencyId)
-                .stream().findFirst().orElse(null);
-        if (existingPending != null && "PENDING".equals(existingPending.getReason())) {
-            throw new RuntimeException("Already has a pending upgrade request");
+                .stream()
+                .anyMatch(h -> "PENDING".equals(resolveEffectiveStatus(h)));
+        if (hasPending) {
+            throw new RuntimeException("Bạn đang có một yêu cầu chuyển đổi chờ xét duyệt");
         }
+
+        Map<String, Double> financial = debtSettlementEngine.getAgencyDebtAndGuaranteeSnapshot(agencyId);
 
         AgencyTypeChangeHistory history = new AgencyTypeChangeHistory();
         history.setAgencyId(agencyId);
-        history.setOldType(AgencyType.RETAIL.name());
-        history.setNewType(AgencyType.WHOLESALE.name());
+        history.setOldType(agency.getType().name());
+        history.setNewType(targetType.name());
+        history.setDirection(targetType == AgencyType.WHOLESALE ? "UPGRADE" : "DOWNGRADE");
+        history.setStatus("PENDING");
         history.setReason("PENDING");
-        history.setCreatedAt(java.time.LocalDateTime.now());
+        history.setRequestReason(req != null && req.getRequestReason() != null ? req.getRequestReason().trim() : null);
+        history.setRequestedByName(requesterName != null && !requesterName.isBlank() ? requesterName : agency.getName());
+        history.setChangedByName(requesterName != null && !requesterName.isBlank() ? requesterName : agency.getName());
+        if (req != null && req.getTermsVersion() != null && !req.getTermsVersion().isBlank()) {
+            try {
+                history.setTermsVersion(Integer.parseInt(req.getTermsVersion().trim()));
+            } catch (NumberFormatException ignored) {}
+        }
+        history.setDebtSnapshot(financial.getOrDefault("totalDebt", 0.0));
+        history.setGuaranteeSnapshot(financial.getOrDefault("guaranteeBalance", 0.0));
+        history.setCreatedAt(LocalDateTime.now());
+        AgencyTypeChangeHistory saved = typeChangeHistoryRepository.save(history);
+        return toTypeHistoryDTO(saved);
+    }
+
+    @Transactional
+    public void cancelTypeChangeRequest(Long agencyId, Long historyId) {
+        AgencyTypeChangeHistory history = typeChangeHistoryRepository.findById(historyId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy yêu cầu chuyển đổi"));
+
+        if (!agencyId.equals(history.getAgencyId())) {
+            throw new RuntimeException("Bạn không có quyền hủy yêu cầu này");
+        }
+        if (!"PENDING".equals(resolveEffectiveStatus(history))) {
+            throw new RuntimeException("Chỉ có thể hủy yêu cầu đang ở trạng thái chờ duyệt");
+        }
+
+        history.setStatus("CANCELLED");
+        history.setReason("CANCELLED");
         typeChangeHistoryRepository.save(history);
     }
 
     public List<Map<String, Object>> getUpgradeRequests() {
         List<AgencyTypeChangeHistory> histories = typeChangeHistoryRepository.findAll();
         return histories.stream()
-                .filter(h -> "PENDING".equals(h.getReason()) || "APPROVED".equals(h.getReason()) || "REJECTED".equals(h.getReason()))
                 .map(h -> {
+                    String status = resolveEffectiveStatus(h);
+                    String direction = resolveDirection(h);
                     Map<String, Object> m = new HashMap<>();
                     m.put("id", h.getId());
                     m.put("agencyId", h.getAgencyId());
                     m.put("oldType", h.getOldType());
                     m.put("newType", h.getNewType());
-                    m.put("status", h.getReason());
-                    m.put("rejectReason", null);
+                    m.put("direction", direction);
+                    m.put("status", status);
+                    m.put("requestReason", h.getRequestReason());
+                    m.put("rejectReason", h.getRejectReason());
                     m.put("changedByName", h.getChangedByName());
+                    m.put("requestedByName", h.getRequestedByName() != null ? h.getRequestedByName() : h.getChangedByName());
+                    m.put("reviewedByName", h.getReviewedByName());
+                    m.put("reviewedAt", h.getReviewedAt());
+                    m.put("termsVersion", h.getTermsVersion());
+                    m.put("debtSnapshot", h.getDebtSnapshot());
+                    m.put("guaranteeSnapshot", h.getGuaranteeSnapshot());
                     m.put("createdAt", h.getCreatedAt());
                     try {
                         Agency a = agencyRepository.findById(h.getAgencyId()).orElse(null);
                         m.put("agencyName", a != null ? a.getName() : "Unknown");
+                        m.put("agencyCode", a != null ? a.getCode() : "");
                         m.put("agencyPhone", a != null ? a.getPhone() : "");
+                        if ("PENDING".equals(status) && "DOWNGRADE".equals(direction)) {
+                            Map<String, Double> liveFin = debtSettlementEngine.getAgencyDebtAndGuaranteeSnapshot(h.getAgencyId());
+                            m.put("currentDebt", liveFin.getOrDefault("totalDebt", 0.0));
+                            m.put("currentGuaranteeBalance", liveFin.getOrDefault("guaranteeBalance", 0.0));
+                            m.put("estimatedOffsetAmount", liveFin.getOrDefault("estimatedOffsetAmount", 0.0));
+                            m.put("remainingDebtAfterOffset", liveFin.getOrDefault("remainingDebtAfterOffset", 0.0));
+                        }
                     } catch (Exception ignored) {}
                     return m;
                 })
@@ -587,40 +787,100 @@ public class AgencyService {
     }
 
     @Transactional
-    public void approveUpgrade(Long historyId, ApproveUpgradeRequest request, Long adminId, String adminName) {
+    public Map<String, Object> approveUpgrade(Long historyId, ApproveUpgradeRequest request, Long adminId, String adminName) {
         AgencyTypeChangeHistory history = typeChangeHistoryRepository.findById(historyId)
-                .orElseThrow(() -> new RuntimeException("History not found"));
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy yêu cầu #" + historyId));
 
-        if (!"PENDING".equals(history.getReason())) {
-            throw new RuntimeException("Request is not pending");
+        if (!"PENDING".equals(resolveEffectiveStatus(history))) {
+            throw new RuntimeException("Yêu cầu này không ở trạng thái chờ duyệt");
         }
 
+        Agency agency = agencyRepository.findById(history.getAgencyId())
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy đại lý"));
+
+        AgencyType targetType = "RETAIL".equalsIgnoreCase(history.getNewType())
+                ? AgencyType.RETAIL
+                : AgencyType.WHOLESALE;
+
+        Map<String, Object> response = new java.util.LinkedHashMap<>();
+
         if (request.isApproved()) {
-            Agency agency = agencyRepository.findById(history.getAgencyId())
-                    .orElseThrow(() -> new RuntimeException("Agency not found"));
+            double offsetDone = 0.0;
+            // Khi chuyển từ Khách sỉ -> Khách lẻ: Bắt buộc dùng Tiền bảo lãnh (TBL) cấn trừ hết nợ;
+            // Admin CHỈ được xác nhận khi cấn trừ xong dư nợ = 0!
+            if (targetType == AgencyType.RETAIL) {
+                Map<String, Double> offsetRes = debtSettlementEngine.executeFullGuaranteeOffsetForDowngrade(agency.getId(), adminName);
+                offsetDone = offsetRes.getOrDefault("totalOffsetAmount", 0.0);
+                double remainingDebt = offsetRes.getOrDefault("remainingDebtAfterOffset", 0.0);
+                if (remainingDebt > 0.01) {
+                    throw new RuntimeException(String.format(
+                            "Chưa thể duyệt chuyển về Khách lẻ: Sau khi cấn trừ Tiền bảo lãnh (%s đ), đại lý vẫn còn dư nợ %s đ. Vui lòng tất toán hết công nợ trước khi xác nhận.",
+                            String.format("%,.0f", offsetDone),
+                            String.format("%,.0f", remainingDebt)
+                    ));
+                }
+            }
 
             history.setOldType(agency.getType().name());
-            agency.setType(AgencyType.WHOLESALE);
-            history.setNewType(AgencyType.WHOLESALE.name());
+            agency.setType(targetType);
+            history.setNewType(targetType.name());
+            history.setDirection(targetType == AgencyType.WHOLESALE ? "UPGRADE" : "DOWNGRADE");
+            history.setStatus("APPROVED");
             history.setReason("APPROVED");
             history.setChangedBy(adminId);
             history.setChangedByName(adminName);
-            agencyRepository.save(agency);
+            history.setReviewedBy(adminId);
+            history.setReviewedByName(adminName);
+            history.setReviewedAt(LocalDateTime.now());
+            Agency savedAgency = agencyRepository.save(agency);
+
+            if (targetType == AgencyType.WHOLESALE) {
+                try {
+                    activationIncentiveEvaluationService.evaluateAndEnrollAgency(savedAgency.getId());
+                } catch (Exception ignored) {}
+            }
+
+            String msg = targetType == AgencyType.WHOLESALE
+                    ? "Đã duyệt nâng cấp tài khoản lên Khách sỉ"
+                    : (offsetDone > 0
+                        ? String.format("Đã cấn trừ %,.0f đ Tiền bảo lãnh và duyệt chuyển về Khách lẻ", offsetDone)
+                        : "Đã duyệt chuyển tài khoản về Khách lẻ");
+            response.put("message", msg);
+            response.put("offsetAmount", offsetDone);
         } else {
+            history.setStatus("REJECTED");
             history.setReason("REJECTED");
+            history.setRejectReason(request.getRejectReason() != null ? request.getRejectReason().trim() : null);
             history.setChangedBy(adminId);
             history.setChangedByName(adminName);
+            history.setReviewedBy(adminId);
+            history.setReviewedByName(adminName);
+            history.setReviewedAt(LocalDateTime.now());
+            response.put("message", targetType == AgencyType.WHOLESALE
+                    ? "Đã từ chối yêu cầu nâng cấp lên Khách sỉ"
+                    : "Đã từ chối yêu cầu chuyển về Khách lẻ");
         }
         typeChangeHistoryRepository.save(history);
+        return response;
+    }
+
+    @Transactional
+    public Map<String, Object> offsetGuaranteeForAgency(Long agencyId, String adminName) {
+        Map<String, Double> res = debtSettlementEngine.executeFullGuaranteeOffsetForDowngrade(agencyId, adminName);
+        double offset = res.getOrDefault("totalOffsetAmount", 0.0);
+        double remaining = res.getOrDefault("remainingDebtAfterOffset", 0.0);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.putAll(res);
+        out.put("message", offset > 0
+                ? String.format("Đã cấn trừ %,.0f đ từ Tiền bảo lãnh. Dư nợ còn lại: %,.0f đ", offset, remaining)
+                : String.format("Không có số dư Tiền bảo lãnh hoặc nợ để cấn trừ. Dư nợ hiện tại: %,.0f đ", remaining));
+        return out;
     }
 
     public List<AgencyTypeChangeHistoryDTO> getTypeHistory(Long agencyId) {
         return typeChangeHistoryRepository.findByAgencyIdOrderByCreatedAtDesc(agencyId)
                 .stream()
-                .map(h -> new AgencyTypeChangeHistoryDTO(
-                        h.getId(), h.getAgencyId(), h.getOldType(), h.getNewType(),
-                        h.getChangedByName(), "PENDING".equals(h.getReason()) ? null : h.getReason(),
-                        h.getCreatedAt()))
+                .map(this::toTypeHistoryDTO)
                 .collect(Collectors.toList());
     }
 
@@ -644,14 +904,22 @@ public class AgencyService {
         history.setAgencyId(agencyId);
         history.setOldType(agency.getType().name());
         history.setNewType(AgencyType.WHOLESALE.name());
+        history.setDirection("UPGRADE");
+        history.setStatus("APPROVED");
+        history.setReason("APPROVED");
         history.setChangedBy(adminId);
         history.setChangedByName(adminName);
-        history.setReason("APPROVED");
-        history.setCreatedAt(java.time.LocalDateTime.now());
+        history.setReviewedBy(adminId);
+        history.setReviewedByName(adminName);
+        history.setReviewedAt(LocalDateTime.now());
+        history.setCreatedAt(LocalDateTime.now());
         typeChangeHistoryRepository.save(history);
 
         agency.setType(AgencyType.WHOLESALE);
-        agencyRepository.save(agency);
+        Agency savedAgency = agencyRepository.save(agency);
+        try {
+            activationIncentiveEvaluationService.evaluateAndEnrollAgency(savedAgency.getId());
+        } catch (Exception ignored) {}
     }
 
     public List<AgencyDTO> getWholesaleAgencies() {
@@ -670,14 +938,30 @@ public class AgencyService {
             throw new RuntimeException("Agency is not WHOLESALE");
         }
 
+        Map<String, Double> offsetRes = debtSettlementEngine.executeFullGuaranteeOffsetForDowngrade(agencyId, adminName);
+        double offsetDone = offsetRes.getOrDefault("totalOffsetAmount", 0.0);
+        double remainingDebt = offsetRes.getOrDefault("remainingDebtAfterOffset", 0.0);
+        if (remainingDebt > 0.01) {
+            throw new RuntimeException(String.format(
+                    "Không thể chuyển về Khách lẻ: Sau khi cấn trừ Tiền bảo lãnh (%s đ), đại lý vẫn còn dư nợ %s đ.",
+                    String.format("%,.0f", offsetDone),
+                    String.format("%,.0f", remainingDebt)
+            ));
+        }
+
         AgencyTypeChangeHistory history = new AgencyTypeChangeHistory();
         history.setAgencyId(agencyId);
         history.setOldType(agency.getType().name());
         history.setNewType(AgencyType.RETAIL.name());
+        history.setDirection("DOWNGRADE");
+        history.setStatus("APPROVED");
+        history.setReason("APPROVED");
         history.setChangedBy(adminId);
         history.setChangedByName(adminName);
-        history.setReason("APPROVED");
-        history.setCreatedAt(java.time.LocalDateTime.now());
+        history.setReviewedBy(adminId);
+        history.setReviewedByName(adminName);
+        history.setReviewedAt(LocalDateTime.now());
+        history.setCreatedAt(LocalDateTime.now());
         typeChangeHistoryRepository.save(history);
 
         agency.setType(AgencyType.RETAIL);

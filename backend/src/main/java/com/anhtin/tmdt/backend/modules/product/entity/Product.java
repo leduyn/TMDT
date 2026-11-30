@@ -106,6 +106,18 @@ public class Product {
     @Column(name = "feature2", length = 500)
     private String feature2;
 
+    @Column(name = "average_rating", columnDefinition = "double precision not null default 0")
+    private Double averageRating = 0.0;
+
+    @Column(name = "review_count", columnDefinition = "integer not null default 0")
+    private Integer reviewCount = 0;
+
+    @Column(name = "favorite_count", columnDefinition = "integer not null default 0")
+    private Integer favoriteCount = 0;
+
+    @Column(name = "commission_eligible", nullable = false, columnDefinition = "boolean default true")
+    private Boolean commissionEligible = true;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getName() { return name; }
@@ -168,4 +180,12 @@ public class Product {
     public void setFeature1(String feature1) { this.feature1 = feature1; }
     public String getFeature2() { return feature2; }
     public void setFeature2(String feature2) { this.feature2 = feature2; }
+    public Double getAverageRating() { return averageRating; }
+    public void setAverageRating(Double averageRating) { this.averageRating = averageRating; }
+    public Integer getReviewCount() { return reviewCount; }
+    public void setReviewCount(Integer reviewCount) { this.reviewCount = reviewCount; }
+    public Integer getFavoriteCount() { return favoriteCount; }
+    public void setFavoriteCount(Integer favoriteCount) { this.favoriteCount = favoriteCount; }
+    public Boolean getCommissionEligible() { return commissionEligible != null ? commissionEligible : true; }
+    public void setCommissionEligible(Boolean commissionEligible) { this.commissionEligible = commissionEligible; }
 }

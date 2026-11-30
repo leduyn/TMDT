@@ -24,6 +24,7 @@ export default function CreateProductPage() {
     isDropship: false,
     isAppVisible: true,
     isWebVisible: true,
+    commissionEligible: true,
     tags: '',
     bravoOrder: 0,
     unit: '',
@@ -541,6 +542,34 @@ export default function CreateProductPage() {
             <div style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center', gap: 10 }}>
               <input type="checkbox" name="isDropship" checked={formData.isDropship} onChange={handleChange} id="isDropship" />
               <label htmlFor="isDropship" style={{ fontSize: '0.9rem', fontWeight: 600 }}>Sản phẩm hỗ trợ Dropship</label>
+            </div>
+
+            <div style={{
+              gridColumn: 'span 2',
+              padding: 16,
+              borderRadius: 12,
+              background: formData.commissionEligible ? 'rgba(16,185,129,0.06)' : 'rgba(244,63,94,0.08)',
+              border: `1px solid ${formData.commissionEligible ? 'rgba(16,185,129,0.25)' : 'rgba(244,63,94,0.35)'}`,
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 12
+            }}>
+              <input
+                type="checkbox"
+                name="commissionEligible"
+                checked={formData.commissionEligible}
+                onChange={handleChange}
+                id="commissionEligible"
+                style={{ marginTop: 3 }}
+              />
+              <div>
+                <label htmlFor="commissionEligible" style={{ fontSize: '0.92rem', fontWeight: 700, cursor: 'pointer', display: 'block' }}>
+                  Áp dụng tính doanh số chiết khấu / hoa hồng Đại lý
+                </label>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Bỏ chọn đối với sản phẩm xả kho, quà tặng, linh kiện giá vốn... để loại trừ vĩnh viễn khỏi mọi chương trình chiết khấu doanh số.
+                </span>
+              </div>
             </div>
 
             {error && <div className="alert-error" style={{ gridColumn: 'span 2' }}>{error}</div>}

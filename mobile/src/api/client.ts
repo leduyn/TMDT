@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const API_BASE = 'http://192.168.1.45:8080';
+export const API_BASE = 'https://bar-quarterly-extra-covers.trycloudflare.com';
 
 export async function fetchJSON<T>(
   path: string,

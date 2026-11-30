@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { ProductDTO } from '../types';
 import { Colors } from '../theme';
 import { resolveImageUrl, formatPrice } from '../utils';
+import { useFavorites } from '../context/FavoritesContext';
 
 interface ProductCardProps {
   product: ProductDTO;
@@ -14,9 +15,10 @@ interface ProductCardProps {
   onToggleFavorite?: (product: ProductDTO) => void;
 }
 
-export function ProductCard({ product, onPress, onAddToCart, averageRating = 0, isFavorited: controlledFav, onToggleFavorite }: ProductCardProps) {
-  const [localFav, setLocalFav] = useState(false);
-  const isFav = controlledFav !== undefined ? controlledFav : localFav;
+export function ProductCard({ product, onPress, onAddToCart, averageRating, isFavorited: controlledFav, onToggleFavorite }: ProductCardProps) {
+  const { isFavorited: ctxIsFavorited, toggleFavorite } = useFavorites();
+  const isFav = controlledFav !== undefined ? controlledFav : (ctxIsFavorited(product.id) || !!product.favorited);
+  const ratingValue = averageRating !== undefined ? averageRating : (product.averageRating ?? 0);
 
   const displayPrice = product.appliedPrice ?? product.price;
   const oldPrice = product.oldAppliedPrice;
@@ -25,8 +27,8 @@ export function ProductCard({ product, onPress, onAddToCart, averageRating = 0, 
   const handleToggleFav = () => {
     if (onToggleFavorite) {
       onToggleFavorite(product);
-    } else {
-      setLocalFav(prev => !prev);
+    } else if (product.id != null) {
+      toggleFavorite(product.id);
     }
   };
   const renderStars = (rating: number) => {
@@ -74,8 +76,11 @@ export function ProductCard({ product, onPress, onAddToCart, averageRating = 0, 
                 <Ionicons name={isFav ? 'heart' : 'heart-outline'} size={20} color={isFav ? '#e11d48' : '#9ca3af'} />
               </TouchableOpacity>
               <View style={styles.ratingRow}>
-                {renderStars(averageRating)}
-                <Text style={styles.ratingText}>{averageRating.toFixed(1)}</Text>
+                {renderStars(ratingValue)}
+                <Text style={styles.ratingText}>
+                  {ratingValue > 0 ? ratingValue.toFixed(1) : '0.0'}
+                  {(product.reviewCount ?? 0) > 0 ? ` (${product.reviewCount})` : ''}
+                </Text>
               </View>
             </View>
 

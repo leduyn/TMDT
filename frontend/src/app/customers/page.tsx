@@ -10,7 +10,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import SearchActionHeader from '@/components/ui/SearchActionHeader';
 import DataTable, { Column } from '@/components/ui/DataTable';
 import Badge, { BadgeType } from '@/components/ui/Badge';
-import { UserPlus, Eye, Edit, Building, Phone, MapPin } from 'lucide-react';
+import { UserPlus, Eye, Edit, Building, Phone, MapPin, Mail } from 'lucide-react';
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<CustomerDTO[]>([]);
@@ -41,6 +41,7 @@ export default function CustomersPage() {
     (c.taxCode || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
     (c.receiverName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
     (c.receiverPhone || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (c.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
     (c.status || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -56,6 +57,12 @@ export default function CustomersPage() {
         <div>
           <div style={{ fontWeight: 600 }}>{c.organizationName || `#${c.id}`}</div>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>ID: {c.id}{c.taxCode ? ` • MST: ${c.taxCode}` : ''}</div>
+          {c.email ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75rem', color: 'var(--accent)', marginTop: 2 }}>
+              <Mail size={12} />
+              <span>{c.email}</span>
+            </div>
+          ) : null}
         </div>
       )
     },

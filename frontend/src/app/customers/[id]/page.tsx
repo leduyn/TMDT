@@ -3,10 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import Main from '@/components/Main';
-import { customerApi, CustomerDTO, orderApi, OrderDTO, transporterApi, OrderTransporterDTO } from '@/lib/api';
+import { customerApi, CustomerDTO, orderApi, OrderDTO, transporterApi, OrderTransporterDTO, favoriteApi, PrincipalFavoriteStatsDTO } from '@/lib/api';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Badge, { BadgeType } from '@/components/ui/Badge';
+import PrincipalFavoritesPanel from '@/components/favorites/PrincipalFavoritesPanel';
+import CustomerDebtTab from './CustomerDebtTab';
 
 const STATUS_LABELS: Record<string, string> = {
   ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng', PENDING: 'Chờ duyệt', REJECTED: 'Từ chối',
@@ -24,8 +26,11 @@ export default function CustomerDetailPage() {
   const [loading, setLoading] = useState(true);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [loadingUsage, setLoadingUsage] = useState(true);
+  const [favoriteStats, setFavoriteStats] = useState<PrincipalFavoriteStatsDTO | null>(null);
+  const [loadingFavorites, setLoadingFavorites] = useState(true);
+  const [favoriteError, setFavoriteError] = useState('');
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'transporters'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'transporters' | 'favorites' | 'debts'>('info');
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [newStatus, setNewStatus] = useState('');
   const [statusLoading, setStatusLoading] = useState(false);
@@ -55,6 +60,16 @@ export default function CustomerDetailPage() {
         console.error('Error fetching transporter usage:', err);
       })
       .finally(() => setLoadingUsage(false));
+
+    setLoadingFavorites(true);
+    setFavoriteError('');
+    favoriteApi.getCustomerStats(customerId)
+      .then(setFavoriteStats)
+      .catch(err => {
+        console.error('Error fetching favorite stats:', err);
+        setFavoriteError(err?.message || 'Không thể tải thống kê yêu thích');
+      })
+      .finally(() => setLoadingFavorites(false));
   }, [id]);
 
   const getStatusColor = (status: string) => {
@@ -130,7 +145,7 @@ export default function CustomerDetailPage() {
                 <h1 style={{ margin: 0, fontSize: '2rem', fontWeight: 800 }}>{customer.organizationName || '#' + customer.id}</h1>
                 <Badge label={STATUS_LABELS[customer.status || 'ACTIVE'] || 'ACTIVE'} type={STATUS_TYPES[customer.status || 'ACTIVE'] || 'success'} />
               </div>
-              <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>ID: #{customer.id}{customer.taxCode ? ` • MST: ${customer.taxCode}` : ''}</p>
+              <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>ID: #{customer.id}{customer.taxCode ? ` • MST: ${customer.taxCode}` : ''}{customer.email ? ` • Email: ${customer.email}` : ''}</p>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
@@ -194,6 +209,36 @@ export default function CustomerDetailPage() {
               {transporterUsage.length}
             </span>
           </button>
+          <button
+            onClick={() => setActiveTab('favorites')}
+            style={{
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'favorites' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'favorites' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, transition: 'all 0.3s ease',
+              display: 'flex', alignItems: 'center', gap: 8
+            }}
+          >
+            Sản phẩm yêu thích
+            <span style={{
+              fontSize: '0.75rem', padding: '2px 8px', borderRadius: 8,
+              background: activeTab === 'favorites' ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.05)'
+            }}>
+              {favoriteStats?.totalFavorites ?? 0}
+            </span>
+          </button>
+          <button
+            onClick={() => setActiveTab('debts')}
+            style={{
+              padding: '10px 24px', borderRadius: 12, border: 'none', cursor: 'pointer',
+              background: activeTab === 'debts' ? 'var(--accent)' : 'transparent',
+              color: activeTab === 'debts' ? 'white' : 'var(--text-muted)',
+              fontWeight: 600, transition: 'all 0.3s ease',
+              display: 'flex', alignItems: 'center', gap: 8
+            }}
+          >
+            Công nợ
+          </button>
         </div>
 
         {activeTab === 'info' ? (
@@ -210,6 +255,10 @@ export default function CustomerDetailPage() {
                     <small style={{ color: 'var(--text-muted)', display: 'block' }}>Số điện thoại</small>
                     <strong>{customer.receiverPhone || '---'}</strong>
                   </div>
+                  <div>
+                    <small style={{ color: 'var(--text-muted)', display: 'block' }}>Email</small>
+                    <strong style={{ color: customer.email ? 'var(--accent-light)' : 'inherit' }}>{customer.email || 'Chưa cập nhật'}</strong>
+                  </div>
                 </div>
               </div>
             </div>
@@ -225,6 +274,12 @@ export default function CustomerDetailPage() {
                   <div>
                     <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Mã số thuế</small>
                     <p style={{ fontSize: '1.1rem', fontWeight: 500 }}>{customer.taxCode || '---'}</p>
+                  </div>
+                  <div>
+                    <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Email nhận HĐĐT / Liên hệ</small>
+                    <p style={{ fontSize: '1.1rem', fontWeight: 600, color: customer.email ? 'var(--accent-light)' : 'inherit' }}>
+                      {customer.email || 'Chưa cập nhật'}
+                    </p>
                   </div>
                   <div>
                     <small style={{ color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Đại lý quản lý</small>
@@ -307,7 +362,7 @@ export default function CustomerDetailPage() {
               </div>
             )}
           </div>
-        ) : (
+        ) : activeTab === 'transporters' ? (
           <div className="glass-card" style={{ padding: 32 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
               <h3 style={{ margin: 0 }}>Chành xe đã sử dụng</h3>
@@ -395,6 +450,18 @@ export default function CustomerDetailPage() {
               </div>
             )}
           </div>
+        ) : activeTab === 'debts' ? (
+          <CustomerDebtTab
+            customerId={Number(id)}
+            customerName={customer?.organizationName || customer?.receiverName || ''}
+          />
+        ) : (
+          <PrincipalFavoritesPanel
+            stats={favoriteStats}
+            loading={loadingFavorites}
+            error={favoriteError}
+            title="Sản phẩm khách hàng yêu thích"
+          />
         )}
       </Main>
 

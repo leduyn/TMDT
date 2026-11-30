@@ -16,6 +16,7 @@ export default function CreateCustomerPage() {
     agencyId: isAgency && user?.agencyId ? user.agencyId : 0,
     organizationName: '',
     taxCode: '',
+    email: '',
     shippingAddress: '',
     billingAddress: '',
     receiverName: '',
@@ -67,6 +68,10 @@ export default function CreateCustomerPage() {
               <div>
                 <label style={{ display: 'block', marginBottom: 8, fontWeight: 500 }}>Mã số thuế</label>
                 <input type="text" className="input-field" value={formData.taxCode} onChange={e => setFormData({ ...formData, taxCode: e.target.value })} placeholder="0101234567" />
+              </div>
+              <div style={{ gridColumn: 'span 2' }}>
+                <label style={{ display: 'block', marginBottom: 8, fontWeight: 500 }}>Email nhận hóa đơn điện tử / Liên hệ</label>
+                <input type="email" className="input-field" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} placeholder="ketoan@congty.com" />
               </div>
             </div>
 

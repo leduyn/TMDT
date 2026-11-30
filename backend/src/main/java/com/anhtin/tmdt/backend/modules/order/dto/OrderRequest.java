@@ -18,11 +18,34 @@ public class OrderRequest {
     private String invoiceName;
     private String invoiceTaxCode;
     private String invoiceAddress;
+    private String invoiceEmail;
     private String desiredDeliveryDate;
     private Long transporterId;
     private Long transporterRouteId;
     private Long vehicleId;
     private Long driverId;
+    private Long warehouseId;
+
+    // V10 Fields
+    private Boolean isShippingFeeSupported = false;
+    private Double shippingFee = 0.0;
+    private Double shippingRefundAmount = 0.0;
+    private Long shippingRefundPolicyId;
+    private String shippingRefundNote;
+
+    private String buyerName;
+    private String buyerTaxCode;
+    private String buyerAddress;
+    private String buyerEmail;
+
+    private String deliveryAddressName;
+    private String deliveryContactName;
+    private String deliveryPhone;
+    private String deliveryType;
+    private String deliveryNote;
+
+    private String internalNote;
+    private String appNote;
 
     public static class NewCustomerInfo {
         private String name;
@@ -33,6 +56,7 @@ public class OrderRequest {
         private String invoiceName;
         private String invoiceTaxCode;
         private String invoiceAddress;
+        private String invoiceEmail;
 
         public String getName() { return name; }
         public void setName(String name) { this.name = name; }
@@ -50,6 +74,8 @@ public class OrderRequest {
         public void setInvoiceTaxCode(String invoiceTaxCode) { this.invoiceTaxCode = invoiceTaxCode; }
         public String getInvoiceAddress() { return invoiceAddress; }
         public void setInvoiceAddress(String invoiceAddress) { this.invoiceAddress = invoiceAddress; }
+        public String getInvoiceEmail() { return invoiceEmail; }
+        public void setInvoiceEmail(String invoiceEmail) { this.invoiceEmail = invoiceEmail; }
     }
 
     public Long getAgencyId() { return agencyId; }
@@ -84,6 +110,8 @@ public class OrderRequest {
     public void setInvoiceTaxCode(String invoiceTaxCode) { this.invoiceTaxCode = invoiceTaxCode; }
     public String getInvoiceAddress() { return invoiceAddress; }
     public void setInvoiceAddress(String invoiceAddress) { this.invoiceAddress = invoiceAddress; }
+    public String getInvoiceEmail() { return invoiceEmail; }
+    public void setInvoiceEmail(String invoiceEmail) { this.invoiceEmail = invoiceEmail; }
     public String getDesiredDeliveryDate() { return desiredDeliveryDate; }
     public void setDesiredDeliveryDate(String desiredDeliveryDate) { this.desiredDeliveryDate = desiredDeliveryDate; }
     public Long getTransporterId() { return transporterId; }
@@ -94,4 +122,42 @@ public class OrderRequest {
     public void setVehicleId(Long vehicleId) { this.vehicleId = vehicleId; }
     public Long getDriverId() { return driverId; }
     public void setDriverId(Long driverId) { this.driverId = driverId; }
+    public Long getWarehouseId() { return warehouseId; }
+    public void setWarehouseId(Long warehouseId) { this.warehouseId = warehouseId; }
+
+    public Boolean getIsShippingFeeSupported() { return isShippingFeeSupported; }
+    public void setIsShippingFeeSupported(Boolean isShippingFeeSupported) { this.isShippingFeeSupported = isShippingFeeSupported; }
+    public Double getShippingFee() { return shippingFee; }
+    public void setShippingFee(Double shippingFee) { this.shippingFee = shippingFee; }
+    public Double getShippingRefundAmount() { return shippingRefundAmount; }
+    public void setShippingRefundAmount(Double shippingRefundAmount) { this.shippingRefundAmount = shippingRefundAmount; }
+    public Long getShippingRefundPolicyId() { return shippingRefundPolicyId; }
+    public void setShippingRefundPolicyId(Long shippingRefundPolicyId) { this.shippingRefundPolicyId = shippingRefundPolicyId; }
+    public String getShippingRefundNote() { return shippingRefundNote; }
+    public void setShippingRefundNote(String shippingRefundNote) { this.shippingRefundNote = shippingRefundNote; }
+
+    public String getBuyerName() { return buyerName; }
+    public void setBuyerName(String buyerName) { this.buyerName = buyerName; }
+    public String getBuyerTaxCode() { return buyerTaxCode; }
+    public void setBuyerTaxCode(String buyerTaxCode) { this.buyerTaxCode = buyerTaxCode; }
+    public String getBuyerAddress() { return buyerAddress; }
+    public void setBuyerAddress(String buyerAddress) { this.buyerAddress = buyerAddress; }
+    public String getBuyerEmail() { return buyerEmail; }
+    public void setBuyerEmail(String buyerEmail) { this.buyerEmail = buyerEmail; }
+
+    public String getDeliveryAddressName() { return deliveryAddressName; }
+    public void setDeliveryAddressName(String deliveryAddressName) { this.deliveryAddressName = deliveryAddressName; }
+    public String getDeliveryContactName() { return deliveryContactName; }
+    public void setDeliveryContactName(String deliveryContactName) { this.deliveryContactName = deliveryContactName; }
+    public String getDeliveryPhone() { return deliveryPhone; }
+    public void setDeliveryPhone(String deliveryPhone) { this.deliveryPhone = deliveryPhone; }
+    public String getDeliveryType() { return deliveryType; }
+    public void setDeliveryType(String deliveryType) { this.deliveryType = deliveryType; }
+    public String getDeliveryNote() { return deliveryNote; }
+    public void setDeliveryNote(String deliveryNote) { this.deliveryNote = deliveryNote; }
+
+    public String getInternalNote() { return internalNote; }
+    public void setInternalNote(String internalNote) { this.internalNote = internalNote; }
+    public String getAppNote() { return appNote; }
+    public void setAppNote(String appNote) { this.appNote = appNote; }
 }

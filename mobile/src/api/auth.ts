@@ -1,5 +1,10 @@
 import { fetchJSON, API_BASE } from './client';
-import type { LoginRequest, AgencyLoginRequest, RegisterRequest, AgencyRegisterRequest, JwtResponse, UserDTO, SurveyQuestion, CategoryDTO } from '../types';
+import type { LoginRequest, AgencyLoginRequest, RegisterRequest, AgencyRegisterRequest, JwtResponse, UserDTO, SurveyQuestion, CategoryDTO, TaxLookupResponse } from '../types';
+
+export const taxApi = {
+  lookup: (taxCode: string) =>
+    fetchJSON<TaxLookupResponse>(`/api/tax/lookup?taxCode=${encodeURIComponent(taxCode)}`),
+};
 
 export const authApi = {
   login: (data: LoginRequest) =>

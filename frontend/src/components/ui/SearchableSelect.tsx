@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
+import { ChevronDown, Search, X } from 'lucide-react';
 
 export interface SearchableSelectOption {
   value: string | number;
   label: string;
+  subLabel?: string;
 }
 
 interface SearchableSelectProps {
@@ -13,16 +15,39 @@ interface SearchableSelectProps {
   onChange: (value: string | number | undefined) => void;
   placeholder?: string;
   disabled?: boolean;
+  isClearable?: boolean;
+  required?: boolean;
+  className?: string;
   style?: React.CSSProperties;
+  size?: 'sm' | 'md';
 }
 
-export default function SearchableSelect({
+interface IndexedOption extends SearchableSelectOption {
+  _searchKey: string;
+}
+
+export function removeVietnameseTones(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+const MAX_RENDER_ITEMS = 60;
+
+function SearchableSelectComponent({
   options,
   value,
   onChange,
-  placeholder = 'Chọn...',
+  placeholder = '-- Chọn --',
   disabled = false,
+  isClearable = true,
+  className,
   style,
+  size = 'md',
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -31,34 +56,47 @@ export default function SearchableSelect({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
+  // Pre-compute normalized search strings once per options change
+  const indexedOptions = useMemo<IndexedOption[]>(() => {
+    return options.map(o => ({
+      ...o,
+      _searchKey: removeVietnameseTones(`${o.label || ''} ${o.subLabel || ''}`),
+    }));
+  }, [options]);
+
   const selectedOption = useMemo(
-    () => options.find(o => o.value === value),
+    () => options.find(o => String(o.value) === String(value)),
     [options, value]
   );
 
-  const filteredOptions = useMemo(
-    () =>
-      search.trim() === ''
-        ? options
-        : options.filter(o =>
-            o.label.toLowerCase().includes(search.toLowerCase())
-          ),
-    [options, search]
-  );
+  // Deferred search to keep keystrokes running at 60fps with 0 input lag
+  const deferredSearch = useDeferredValue(search);
 
-  // Reset highlight when filtered options change
-  useEffect(() => {
-    setHighlightedIndex(filteredOptions.length > 0 ? 0 : -1);
+  const filteredOptions = useMemo(() => {
+    const q = deferredSearch.trim();
+    if (!q) return indexedOptions;
+    const normalizedQ = removeVietnameseTones(q);
+    return indexedOptions.filter(o => o._searchKey.includes(normalizedQ));
+  }, [indexedOptions, deferredSearch]);
+
+  // Slice to render max 60 DOM items to avoid DOM explosion & layout blocking
+  const visibleOptions = useMemo(() => {
+    return filteredOptions.slice(0, MAX_RENDER_ITEMS);
   }, [filteredOptions]);
 
-  // Scroll highlighted option into view
+  // Reset highlight index when filtered list changes
+  useEffect(() => {
+    setHighlightedIndex(visibleOptions.length > 0 ? 0 : -1);
+  }, [visibleOptions.length]);
+
+  // Scroll highlighted option into view when navigating via keyboard
   useEffect(() => {
     if (!isOpen || highlightedIndex < 0) return;
     const el = listRef.current?.children[highlightedIndex] as HTMLElement | undefined;
     el?.scrollIntoView({ block: 'nearest' });
   }, [highlightedIndex, isOpen]);
 
-  // Close on outside click
+  // Close on click outside
   useEffect(() => {
     if (!isOpen) return;
     const handle = (e: MouseEvent) => {
@@ -73,23 +111,22 @@ export default function SearchableSelect({
 
   const handleSelect = useCallback(
     (opt: SearchableSelectOption) => {
-      onChange(opt.value);
       setIsOpen(false);
       setSearch('');
+      onChange(opt.value);
     },
     [onChange]
   );
 
   const handleClear = useCallback(() => {
-    onChange(undefined);
-    setSearch('');
     setIsOpen(false);
+    setSearch('');
+    onChange(undefined);
   }, [onChange]);
 
   const openDropdown = useCallback(() => {
     if (disabled) return;
     setIsOpen(true);
-    // Focus input on next tick after render
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [disabled]);
 
@@ -117,19 +154,19 @@ export default function SearchableSelect({
         case 'ArrowDown':
           e.preventDefault();
           setHighlightedIndex(prev =>
-            prev < filteredOptions.length - 1 ? prev + 1 : 0
+            prev < visibleOptions.length - 1 ? prev + 1 : 0
           );
           break;
         case 'ArrowUp':
           e.preventDefault();
           setHighlightedIndex(prev =>
-            prev > 0 ? prev - 1 : filteredOptions.length - 1
+            prev > 0 ? prev - 1 : visibleOptions.length - 1
           );
           break;
         case 'Enter':
           e.preventDefault();
-          if (highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
-            handleSelect(filteredOptions[highlightedIndex]);
+          if (highlightedIndex >= 0 && highlightedIndex < visibleOptions.length) {
+            handleSelect(visibleOptions[highlightedIndex]);
           }
           break;
         case 'Escape':
@@ -139,18 +176,25 @@ export default function SearchableSelect({
           break;
       }
     },
-    [isOpen, openDropdown, filteredOptions, highlightedIndex, handleSelect]
+    [isOpen, openDropdown, visibleOptions, highlightedIndex, handleSelect]
   );
 
+  const hasValue = value !== undefined && value !== null && value !== '';
   const triggerText = selectedOption ? selectedOption.label : placeholder;
+  const isSm = size === 'sm';
 
   return (
     <div
       ref={containerRef}
-      style={{ position: 'relative', ...style }}
+      className={className}
+      style={{
+        position: 'relative',
+        width: '100%',
+        ...style,
+      }}
       onKeyDown={handleKeyDown}
     >
-      {/* Trigger */}
+      {/* Trigger Button */}
       <div
         role="combobox"
         aria-expanded={isOpen}
@@ -161,24 +205,29 @@ export default function SearchableSelect({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '6px 12px',
-          borderRadius: 8,
-          border: '1px solid var(--border)',
-          background: 'rgba(255,255,255,0.05)',
+          padding: isSm ? '6px 10px' : '9px 12px',
+          borderRadius: 10,
+          border: `1px solid ${isOpen ? 'var(--accent)' : 'var(--border)'}`,
+          background: 'var(--input-bg)',
           color: selectedOption ? 'var(--text-primary)' : 'var(--text-muted)',
-          fontSize: '0.85rem',
+          fontSize: isSm ? '0.85rem' : '0.92rem',
           cursor: disabled ? 'not-allowed' : 'pointer',
-          opacity: disabled ? 0.4 : 1,
-          minHeight: 34,
+          opacity: disabled ? 0.5 : 1,
+          minHeight: isSm ? 34 : 40,
           userSelect: 'none',
-          transition: 'border-color 0.15s',
+          transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
           outline: 'none',
+          boxShadow: isOpen ? '0 0 0 3px var(--accent-glow)' : 'none',
         }}
-        onFocus={e => {
-          if (!disabled) e.currentTarget.style.borderColor = 'var(--accent)';
+        onMouseEnter={e => {
+          if (!disabled && !isOpen) {
+            e.currentTarget.style.borderColor = 'var(--accent)';
+          }
         }}
-        onBlur={e => {
-          e.currentTarget.style.borderColor = 'var(--border)';
+        onMouseLeave={e => {
+          if (!disabled && !isOpen) {
+            e.currentTarget.style.borderColor = 'var(--border)';
+          }
         }}
       >
         <span
@@ -187,50 +236,80 @@ export default function SearchableSelect({
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
             flex: 1,
+            lineHeight: 1.3,
           }}
         >
           {triggerText}
         </span>
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{
-            flexShrink: 0,
-            marginLeft: 8,
-            transform: isOpen ? 'rotate(180deg)' : 'none',
-            transition: 'transform 0.2s',
-          }}
-        >
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
+
+        <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, marginLeft: 6 }}>
+          {isClearable && hasValue && !disabled && (
+            <span
+              role="button"
+              tabIndex={-1}
+              onClick={e => {
+                e.stopPropagation();
+                handleClear();
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 2,
+                marginRight: 4,
+                borderRadius: 4,
+                color: 'var(--text-muted)',
+                cursor: 'pointer',
+                transition: 'color 0.15s',
+              }}
+              onMouseEnter={e => (e.currentTarget.style.color = 'var(--danger)')}
+              onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}
+              title="Xóa lựa chọn"
+            >
+              <X size={14} />
+            </span>
+          )}
+
+          <ChevronDown
+            size={16}
+            style={{
+              color: 'var(--text-muted)',
+              transform: isOpen ? 'rotate(180deg)' : 'none',
+              transition: 'transform 0.15s ease',
+            }}
+          />
+        </div>
       </div>
 
-      {/* Dropdown */}
+      {/* Dropdown Menu */}
       {isOpen && (
         <div
           style={{
             position: 'absolute',
-            top: '100%',
+            top: 'calc(100% + 4px)',
             left: 0,
             right: 0,
-            marginTop: 4,
-            background: 'var(--bg-glass, rgba(26, 26, 46, 0.97))',
-            backdropFilter: 'blur(20px)',
+            background: 'var(--bg-card)',
             border: '1px solid var(--border)',
             borderRadius: 10,
-            zIndex: 1000,
+            zIndex: 1050,
             overflow: 'hidden',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
+            boxShadow: 'var(--card-shadow, 0 10px 25px rgba(0,0,0,0.3))',
+            animation: 'fadeIn 0.12s ease-out',
           }}
         >
-          {/* Search input */}
-          <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border)' }}>
+          {/* Search Bar inside Dropdown */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '8px 10px',
+              borderBottom: '1px solid var(--border)',
+              background: 'var(--bg-card-hover)',
+            }}
+          >
+            <Search size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
             <input
               ref={inputRef}
               value={search}
@@ -238,38 +317,43 @@ export default function SearchableSelect({
               placeholder="Tìm kiếm..."
               style={{
                 width: '100%',
-                padding: '6px 8px',
-                borderRadius: 6,
-                border: '1px solid var(--border)',
-                background: 'rgba(255,255,255,0.05)',
+                border: 'none',
+                background: 'transparent',
                 color: 'var(--text-primary)',
-                fontSize: '0.8rem',
+                fontSize: '0.85rem',
                 outline: 'none',
-                boxSizing: 'border-box',
+                padding: 0,
               }}
             />
+            {search && (
+              <X
+                size={14}
+                style={{ color: 'var(--text-muted)', cursor: 'pointer', flexShrink: 0 }}
+                onClick={() => setSearch('')}
+              />
+            )}
           </div>
 
-          {/* Options */}
+          {/* List of Options */}
           <div
             ref={listRef}
             role="listbox"
-            style={{ maxHeight: 220, overflowY: 'auto' }}
+            style={{ maxHeight: 220, overflowY: 'auto', padding: '4px 0' }}
           >
-            {filteredOptions.length === 0 ? (
+            {visibleOptions.length === 0 ? (
               <div
                 style={{
                   padding: '16px',
                   color: 'var(--text-muted)',
-                  fontSize: '0.8rem',
+                  fontSize: '0.85rem',
                   textAlign: 'center',
                 }}
               >
-                Không có kết quả
+                Không tìm thấy kết quả
               </div>
             ) : (
-              filteredOptions.map((opt, idx) => {
-                const isSelected = opt.value === value;
+              visibleOptions.map((opt, idx) => {
+                const isSelected = String(opt.value) === String(value);
                 const isHighlighted = idx === highlightedIndex;
                 return (
                   <div
@@ -277,35 +361,67 @@ export default function SearchableSelect({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => handleSelect(opt)}
-                    onMouseEnter={() => setHighlightedIndex(idx)}
                     style={{
-                      padding: '8px 16px',
+                      padding: '8px 12px',
                       cursor: 'pointer',
-                      fontSize: '0.85rem',
-                      color: isSelected ? 'var(--accent-light)' : 'var(--text-primary)',
+                      fontSize: '0.86rem',
+                      color: isSelected ? 'var(--accent-light, var(--accent))' : 'var(--text-primary)',
                       background: isHighlighted
                         ? 'rgba(99, 102, 241, 0.12)'
                         : isSelected
                         ? 'rgba(99, 102, 241, 0.08)'
                         : 'transparent',
-                      transition: 'background 0.1s',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 2,
+                    }}
+                    onMouseEnter={e => {
+                      if (!isHighlighted && !isSelected) {
+                        e.currentTarget.style.background = 'rgba(99, 102, 241, 0.06)';
+                      }
+                    }}
+                    onMouseLeave={e => {
+                      if (!isHighlighted && !isSelected) {
+                        e.currentTarget.style.background = 'transparent';
+                      }
                     }}
                   >
-                    {opt.label}
+                    <span style={{ fontWeight: isSelected ? 600 : 400 }}>{opt.label}</span>
+                    {opt.subLabel && (
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        {opt.subLabel}
+                      </span>
+                    )}
                   </div>
                 );
               })
             )}
+
+            {filteredOptions.length > MAX_RENDER_ITEMS && (
+              <div
+                style={{
+                  padding: '7px 12px',
+                  fontSize: '0.76rem',
+                  color: 'var(--text-muted)',
+                  textAlign: 'center',
+                  borderTop: '1px dashed var(--border)',
+                  background: 'var(--bg-card-hover)',
+                }}
+              >
+                Hiển thị {MAX_RENDER_ITEMS} / {filteredOptions.length} kết quả (gõ thêm để thu hẹp)
+              </div>
+            )}
           </div>
 
-          {/* Clear action */}
-          {value !== undefined && (
-            <div style={{ padding: '4px 8px', borderTop: '1px solid var(--border)' }}>
+          {/* Bottom Clear Option if has value */}
+          {isClearable && hasValue && (
+            <div style={{ padding: '6px 8px', borderTop: '1px solid var(--border)' }}>
               <button
+                type="button"
                 onClick={handleClear}
                 style={{
                   width: '100%',
-                  padding: '6px',
+                  padding: '5px 8px',
                   borderRadius: 6,
                   border: 'none',
                   background: 'transparent',
@@ -327,3 +443,6 @@ export default function SearchableSelect({
     </div>
   );
 }
+
+const SearchableSelect = React.memo(SearchableSelectComponent);
+export default SearchableSelect;

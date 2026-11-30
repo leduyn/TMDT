@@ -100,6 +100,23 @@ export const uploadApi = {
     }
     return res.json();
   },
+  uploadMedia: async (file: File): Promise<{ url: string; mediaType: 'IMAGE' | 'VIDEO' }> => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const res = await fetch(`${API_BASE}/api/upload/media`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ message: res.statusText }));
+      throw new Error(err.message || 'Upload media thất bại');
+    }
+    return res.json();
+  },
   uploadBrandLogo: async (file: File): Promise<{ url: string }> => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     const formData = new FormData();

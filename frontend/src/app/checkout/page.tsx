@@ -16,7 +16,8 @@ import {
   MapPin, 
   CreditCard, 
   ArrowRight,
-  ChevronLeft
+  ChevronLeft,
+  FileText
 } from 'lucide-react';
 
 export default function CheckoutPage() {
@@ -27,6 +28,11 @@ export default function CheckoutPage() {
   const [shippingAddress, setShippingAddress] = useState(user?.shippingAddress || '');
   const [loading, setLoading] = useState(false);
   const [promotionCode, setPromotionCode] = useState('');
+  const [needInvoice, setNeedInvoice] = useState(false);
+  const [invoiceName, setInvoiceName] = useState((user as any)?.organizationName || '');
+  const [invoiceTaxCode, setInvoiceTaxCode] = useState((user as any)?.taxCode || '');
+  const [invoiceEmail, setInvoiceEmail] = useState(user?.email || '');
+  const [invoiceAddress, setInvoiceAddress] = useState((user as any)?.billingAddress || '');
 
   const handleSubmitOrder = async () => {
     if (items.length === 0) return;
@@ -45,7 +51,12 @@ export default function CheckoutPage() {
         shippingAddress,
         promotionCode,
         orderType: 'DROPSHIP', // Default
-        orderSource: 'CMS'
+        orderSource: 'CMS',
+        invoiceName: needInvoice ? invoiceName.trim() || undefined : undefined,
+        invoiceTaxCode: needInvoice ? invoiceTaxCode.trim() || undefined : undefined,
+        invoiceAddress: needInvoice ? invoiceAddress.trim() || undefined : undefined,
+        invoiceEmail: needInvoice && invoiceEmail.trim() ? invoiceEmail.trim() : undefined,
+        buyerEmail: invoiceEmail.trim() || user?.email || undefined
       };
 
       // Determine which API to call based on role
@@ -96,7 +107,7 @@ export default function CheckoutPage() {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 400px', gap: 32 }}>
-        {/* Left: Cart Items */}
+        {/* Left: Cart Items & Address & Invoice */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           <GlassCard title="Sản phẩm trong giỏ" icon={<ShoppingBag size={20} />}>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -119,60 +130,45 @@ export default function CheckoutPage() {
                     )}
                   </div>
 
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <h4 style={{ margin: 0, fontSize: '1.1rem' }}>{item.product.name}</h4>
-                      <button 
-                        onClick={() => removeFromCart(item.product.id)}
-                        style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', padding: 4 }}
-                      >
-                        <Trash2 size={18} />
-                      </button>
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                    <div>
+                      <h4 style={{ margin: '0 0 6px 0', fontSize: '1.1rem' }}>{item.product.name}</h4>
+                      <div style={{ color: 'var(--primary)', fontWeight: 700, fontSize: '1.05rem' }}>
+                        {calculateProductPrice(item.product, item.quantity).totalPrice.toLocaleString()}đ
+                      </div>
                     </div>
-                    <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-                      {item.product.categoryName || 'Chưa phân loại'}
-                    </div>
-                    
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(255,255,255,0.05)', borderRadius: 8, padding: 4, border: '1px solid var(--border)' }}>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
+                      <div style={{ 
+                        display: 'flex', alignItems: 'center', gap: 12, 
+                        background: 'rgba(255,255,255,0.05)', padding: '4px 8px', borderRadius: 8,
+                        border: '1px solid var(--border)'
+                      }}>
                         <button 
                           onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
-                          style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                          style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
                         >
                           <Minus size={14} />
                         </button>
-                        <span style={{ width: 40, textAlign: 'center', fontWeight: 600 }}>{item.quantity}</span>
+                        <span style={{ fontWeight: 600, minWidth: 20, textAlign: 'center' }}>{item.quantity}</span>
                         <button 
                           onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                          style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                          style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
                         >
                           <Plus size={14} />
                         </button>
                       </div>
-                      {(() => {
-                        const pricing = calculateProductPrice(item.product, item.quantity);
-                        return (
-                          <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontWeight: 700, fontSize: '1.1rem' }}>
-                              {pricing.totalPrice.toLocaleString()}đ
-                            </div>
-                            {pricing.tier && (
-                              <div style={{
-                                fontSize: '0.75rem',
-                                color: '#818cf8',
-                                fontWeight: 600,
-                                background: 'rgba(99,102,241,0.12)',
-                                padding: '2px 6px',
-                                borderRadius: 4,
-                                marginTop: 4,
-                                display: 'inline-block'
-                              }}>
-                                📦 Giá gói {pricing.tier.quantity} {item.product.unit || 'cái'}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
+
+                      <button 
+                        onClick={() => removeFromCart(item.product.id)}
+                        style={{ 
+                          background: 'none', border: 'none', color: 'var(--danger)', 
+                          cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6,
+                          fontSize: '0.85rem', opacity: 0.8
+                        }}
+                      >
+                        <Trash2 size={16} /> Xóa
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -199,6 +195,70 @@ export default function CheckoutPage() {
                   }
                 }}
               />
+            </div>
+          </GlassCard>
+
+          <GlassCard title="Thông tin xuất hóa đơn" icon={<FileText size={20} />}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={needInvoice}
+                  onChange={(e) => setNeedInvoice(e.target.checked)}
+                  style={{ width: 18, height: 18, accentColor: 'var(--primary)', cursor: 'pointer' }}
+                />
+                <span>Yêu cầu xuất hóa đơn GTGT (VAT) điện tử</span>
+              </label>
+
+              {needInvoice && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4, padding: 16, background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid var(--border)' }}>
+                  <div>
+                    <label className="form-label" style={{ fontSize: '0.85rem' }}>Tên công ty / Đơn vị mua hàng</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Ví dụ: Công ty TNHH Giải pháp số"
+                      value={invoiceName}
+                      onChange={(e) => setInvoiceName(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.85rem' }}>Mã số thuế</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="0101234567"
+                        value={invoiceTaxCode}
+                        onChange={(e) => setInvoiceTaxCode(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.85rem' }}>Email nhận HĐĐT (E-Invoice) *</label>
+                      <input
+                        type="email"
+                        className="form-input"
+                        placeholder="ketoan@congty.com"
+                        value={invoiceEmail}
+                        onChange={(e) => setInvoiceEmail(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="form-label" style={{ fontSize: '0.85rem' }}>Địa chỉ xuất hóa đơn</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Địa chỉ đăng ký kinh doanh..."
+                      value={invoiceAddress}
+                      onChange={(e) => setInvoiceAddress(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    File hóa đơn GTGT điện tử (XML/PDF) sẽ được tự động gửi đến email trên sau khi đơn hoàn tất.
+                  </div>
+                </div>
+              )}
             </div>
           </GlassCard>
         </div>
@@ -269,4 +329,3 @@ export default function CheckoutPage() {
     </div>
   );
 }
-

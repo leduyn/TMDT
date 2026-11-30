@@ -18,6 +18,7 @@ public class AgencyDTO {
     private String receiverPhone;
     private String nickname;
     private String phone;
+    private String email;
     private boolean active;
     private String status;
     private String type;
@@ -44,6 +45,7 @@ public class AgencyDTO {
         this.receiverPhone = agency.getReceiverPhone();
         this.nickname = agency.getNickname();
         this.phone = agency.getPhone();
+        this.email = agency.getEmail();
         this.active = agency.isActive();
         this.status = agency.getStatus() != null ? agency.getStatus().name() : null;
         this.type = agency.getType() != null ? agency.getType().name() : null;
@@ -83,6 +85,8 @@ public class AgencyDTO {
     public void setNickname(String nickname) { this.nickname = nickname; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
     public String getStatus() { return status; }

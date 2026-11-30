@@ -53,6 +53,9 @@ public class AttributeService {
     @Autowired
     private PriceListService priceListService;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.visibility.service.ProductVisibilityService productVisibilityService;
+
     // ─── CRUD Attributes ────────────────────────────────────────────────────────
 
     public List<AttributeDTO> getAllAttributes() {
@@ -205,6 +208,12 @@ public class AttributeService {
      */
     @Transactional(readOnly = true)
     public FacetedSearchResponse facetedSearch(FacetedSearchRequest request) {
+        return facetedSearch(request, null);
+    }
+
+    @Transactional(readOnly = true)
+    public FacetedSearchResponse facetedSearch(FacetedSearchRequest request,
+            org.springframework.security.core.Authentication authentication) {
         List<Long> filteredProductIds;
 
         // Step 1: Lọc sản phẩm
@@ -233,6 +242,19 @@ public class AttributeService {
                     .collect(Collectors.toList());
             filteredProductIds = filteredProductIds.stream()
                     .filter(categoryProductIds::contains)
+                    .collect(Collectors.toList());
+        }
+
+        // Filter by audience visibility rules
+        if (!filteredProductIds.isEmpty()) {
+            List<Product> candidateProducts = productRepository.findAllById(filteredProductIds);
+            Set<Long> visibleIdSet = productVisibilityService
+                    .filterVisibleProducts(candidateProducts, authentication, request.getAgencyId(), request.getCustomerId())
+                    .stream()
+                    .map(Product::getId)
+                    .collect(Collectors.toSet());
+            filteredProductIds = filteredProductIds.stream()
+                    .filter(visibleIdSet::contains)
                     .collect(Collectors.toList());
         }
 

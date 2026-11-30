@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { orderApi } from '../../api/order';
@@ -21,17 +22,28 @@ import { customerApi } from '../../api/customer';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useBuyer } from '../../context/BuyerContext';
+import { ReviewFormModal } from '../../components/ReviewFormModal';
+import { OrderTrackingStepper } from '../../components/orders/OrderTrackingStepper';
+import { DebtPaymentModal } from '../../components/debt/DebtPaymentModal';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
-import type { OrderDTO, OrderStatus, CustomerDTO } from '../../types';
+import type { OrderDTO, OrderItemDTO, OrderStatus, CustomerDTO } from '../../types';
 import { formatPrice, resolveImageUrl } from '../../utils';
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; icon: keyof typeof Ionicons.glyphMap }> = {
+  DRAFT: { label: 'Đơn nháp', color: '#6B7280', icon: 'document-text-outline' },
+  PENDING_APPROVAL: { label: 'Chờ duyệt', color: '#F59E0B', icon: 'time-outline' },
+  PENDING_CONFIRMATION: { label: 'Chờ xác nhận (Nợ)', color: '#F97316', icon: 'wallet-outline' },
+  CONFIRMED: { label: 'Đã xác nhận', color: '#10B981', icon: 'checkmark-circle-outline' },
+  PACKING: { label: 'Đang soạn hàng', color: '#8B5CF6', icon: 'cube-outline' },
+  DELIVERING: { label: 'Đang giao hàng', color: '#0EA5E9', icon: 'car-outline' },
+  DELIVERED: { label: 'Đã giao hàng', color: '#059669', icon: 'shield-checkmark-outline' },
+  COMPLETED: { label: 'Hoàn thành', color: '#10B981', icon: 'checkmark-done-circle-outline' },
+  CANCELLED: { label: 'Đã hủy', color: '#EF4444', icon: 'close-circle-outline' },
+  // Fallbacks
   NEW: { label: 'Mới', color: '#3B82F6', icon: 'document-outline' },
   PENDING: { label: 'Chờ xử lý', color: '#F59E0B', icon: 'time-outline' },
   PROCESSING: { label: 'Đang xử lý', color: '#8B5CF6', icon: 'sync-outline' },
   SHIPPING: { label: 'Đang giao', color: '#0EA5E9', icon: 'car-outline' },
-  COMPLETED: { label: 'Hoàn thành', color: '#10B981', icon: 'checkmark-circle-outline' },
-  CANCELLED: { label: 'Đã hủy', color: '#EF4444', icon: 'close-circle-outline' },
   PENDING_PAYMENT: { label: 'Chờ thanh toán', color: '#EC4899', icon: 'card-outline' },
   RETURNED: { label: 'Đã trả hàng', color: '#F97316', icon: 'return-down-back-outline' },
 };
@@ -77,12 +89,26 @@ function InfoRow({ icon, label, value }: { icon: keyof typeof Ionicons.glyphMap;
 }
 
 export function OrderDetailScreen({ route, navigation }: any) {
-  const { orderId } = route.params;
-  const [order, setOrder] = useState<OrderDTO | null>(null);
-  const [loading, setLoading] = useState(true);
+  const rawOrderId =
+    route?.params?.orderId ??
+    route?.params?.id ??
+    route?.params?.order?.id ??
+    route?.params?.orderIdSnapshot ??
+    (typeof route?.params === 'number' ? route.params : null);
+
+  const initialOrder =
+    route?.params?.order && typeof route.params.order === 'object' && route.params.order.id
+      ? (route.params.order as OrderDTO)
+      : null;
+
+  const [order, setOrder] = useState<OrderDTO | null>(initialOrder);
+  const [loading, setLoading] = useState<boolean>(!initialOrder);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const { addItem } = useCart();
-  const { agencyId, agencyType } = useAuth();
+  const { agencyId, agencyType, user } = useAuth();
   const { setSelectedCustomer } = useBuyer();
+  const [showDebtPaymentModal, setShowDebtPaymentModal] = useState(false);
 
   // Buyer picker state (dùng chung cho Nhân bản & Đặt lại)
   const [showBuyerPicker, setShowBuyerPicker] = useState(false);
@@ -93,25 +119,93 @@ export function OrderDetailScreen({ route, navigation }: any) {
   const [copying, setCopying] = useState(false);
 
   // Transporter status state
-  const [transporterStatus, setTransporterStatus] = useState('');
+  const [transporterStatus, setTransporterStatus] = useState(initialOrder?.transporter?.status ?? '');
   const [showTransporterStatusPicker, setShowTransporterStatusPicker] = useState(false);
   const [updatingTransporter, setUpdatingTransporter] = useState(false);
 
+  // Order item review modal state
+  const [reviewItem, setReviewItem] = useState<OrderItemDTO | null>(null);
+
+  const loadOrderDetail = useCallback(async () => {
+    if (!order) {
+      setLoading(true);
+    }
+    setErrorMessage(null);
+
+    let targetId = rawOrderId ? Number(rawOrderId) : order?.id ?? null;
+
+    // Fallback thông minh: nếu không có param id, tự động tải đơn hàng mới nhất của người dùng
+    if (!targetId || isNaN(targetId)) {
+      try {
+        const myOrders = await orderApi.getMyOrders();
+        if (myOrders && myOrders.length > 0) {
+          targetId = myOrders[0].id;
+        }
+      } catch (e) {
+        // bỏ qua để xử lý ở nhánh kiểm tra bên dưới
+      }
+    }
+
+    if (!targetId || isNaN(targetId)) {
+      if (!order) {
+        setErrorMessage('Không tìm thấy mã đơn hàng. Vui lòng chọn đơn hàng từ danh sách.');
+      }
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const data = await orderApi.getById(targetId);
+      if (!data) throw new Error('Không tìm thấy dữ liệu đơn hàng');
+      setOrder(data);
+      setTransporterStatus(data.transporter?.status ?? '');
+    } catch (err: any) {
+      const msg = err?.message || 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.';
+      if (!order) {
+        setErrorMessage(msg);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [rawOrderId, order]);
+
   useEffect(() => {
-    orderApi.getById(orderId)
-      .then(order => {
-        setOrder(order);
-        setTransporterStatus(order.transporter?.status ?? '');
-      })
-      .catch(() => Alert.alert('Lỗi', 'Không thể tải thông tin đơn hàng'))
-      .finally(() => setLoading(false));
-  }, [orderId]);
+    loadOrderDetail();
+  }, [loadOrderDetail]);
+
+  const handleCancelOrder = () => {
+    if (!order) return;
+    Alert.alert(
+      'Hủy đơn hàng',
+      'Bạn có chắc chắn muốn hủy đơn hàng này? Thao tác này sẽ hủy việc giữ kho/hạn mức.',
+      [
+        { text: 'Đóng', style: 'cancel' },
+        {
+          text: 'Xác nhận hủy',
+          style: 'destructive',
+          onPress: async () => {
+            setCancelling(true);
+            try {
+              await orderApi.cancelOrderByApp(order.id, 'Người mua hủy đơn trên App');
+              Alert.alert('Thành công', 'Đơn hàng đã được hủy.');
+              loadOrderDetail();
+            } catch (err: any) {
+              Alert.alert('Lỗi hủy đơn', err?.message || 'Không thể hủy đơn hàng vào lúc này.');
+            } finally {
+              setCancelling(false);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   const handleConfirmPayment = async () => {
+    if (!order?.id) return;
     try {
-      await orderApi.confirmPayment(orderId);
+      await orderApi.confirmPayment(order.id);
       Alert.alert('Thành công', 'Đã xác nhận thanh toán');
-      const updated = await orderApi.getById(orderId);
+      const updated = await orderApi.getById(order.id);
       setOrder(updated);
     } catch (err: any) {
       Alert.alert('Lỗi', err.message || 'Xác nhận thanh toán thất bại');
@@ -119,10 +213,11 @@ export function OrderDetailScreen({ route, navigation }: any) {
   };
 
   const handleUpdateTransporterStatus = async (status: string) => {
+    if (!order?.id) return;
     setUpdatingTransporter(true);
     try {
-      await transporterApi.updateOrderTransporterStatus(orderId, { status });
-      const updated = await orderApi.getById(orderId);
+      await transporterApi.updateOrderTransporterStatus(order.id, { status });
+      const updated = await orderApi.getById(order.id);
       setOrder(updated);
       setTransporterStatus(status);
       setShowTransporterStatusPicker(false);
@@ -208,6 +303,32 @@ export function OrderDetailScreen({ route, navigation }: any) {
     );
   }
 
+  if (errorMessage && !order) {
+    return (
+      <View style={styles.errorScreen}>
+        <Ionicons name="alert-circle-outline" size={60} color="#EF4444" />
+        <Text style={styles.errorTitle}>Không thể tải thông tin đơn hàng</Text>
+        <Text style={styles.errorSubtitle}>{errorMessage}</Text>
+        <View style={styles.errorBtnRow}>
+          <TouchableOpacity style={styles.retryBtn} onPress={loadOrderDetail}>
+            <Ionicons name="refresh-outline" size={18} color="#ffffff" />
+            <Text style={styles.retryBtnText}>Thử lại</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.trackingErrorBtn}
+            onPress={() => navigation.navigate('OrderTracking')}
+          >
+            <Ionicons name="list-outline" size={18} color={Colors.primary} />
+            <Text style={styles.trackingErrorBtnText}>Đơn hàng</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.backErrorBtn} onPress={() => navigation.goBack()}>
+            <Text style={styles.backErrorBtnText}>Quay lại</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   if (!order) {
     return (
       <View style={styles.center}>
@@ -228,13 +349,33 @@ export function OrderDetailScreen({ route, navigation }: any) {
     0
   ) || 0;
 
-  const canReorder = (() => {
-    if (!order.orderDate) return false;
-    const ageMs = Date.now() - new Date(order.orderDate).getTime();
-    const within30 = ageMs >= 0 && ageMs <= 30 * 60 * 1000;
-    const unprocessed = ['NEW', 'PENDING', 'PENDING_PAYMENT'].includes(order.status);
-    return within30 && unprocessed;
+  const canCancelOrReorder = (() => {
+    const cancellableStatuses = ['DRAFT', 'PENDING_CONFIRMATION', 'PENDING_APPROVAL', 'CONFIRMED', 'NEW', 'PENDING', 'PENDING_PAYMENT'];
+    if (!cancellableStatuses.includes(order.status)) return false;
+
+    if (order.appCancellableUntil) {
+      return Date.now() <= new Date(order.appCancellableUntil).getTime();
+    }
+    if (order.orderDate) {
+      const ageMs = Date.now() - new Date(order.orderDate).getTime();
+      return ageMs >= 0 && ageMs <= 30 * 60 * 1000;
+    }
+    return true;
   })();
+
+  const remainingMins = (() => {
+    let target = order.appCancellableUntil ? new Date(order.appCancellableUntil).getTime() : 0;
+    if (!target && order.orderDate) {
+      target = new Date(order.orderDate).getTime() + 30 * 60 * 1000;
+    }
+    if (!target) return 0;
+    const diff = target - Date.now();
+    return Math.max(0, Math.ceil(diff / 60000));
+  })();
+
+  const isPendingCredit = order.status === 'PENDING_CONFIRMATION' || order.status === 'PENDING_APPROVAL';
+
+  const canReorder = canCancelOrReorder;
 
   const selectedBuyer = customers.find(c => c.id === pendingBuyerId)
     || (pendingBuyerId != null ? { id: pendingBuyerId } as CustomerDTO : null);
@@ -253,34 +394,117 @@ export function OrderDetailScreen({ route, navigation }: any) {
       {/* Header */}
       <View style={styles.headerCard}>
         <View style={styles.headerTop}>
-          <Text style={styles.orderTitle}>ĐƠN HÀNG #{order.id}</Text>
+          <Text style={styles.orderTitle}>ĐƠN HÀNG #{order.orderCode || order.id}</Text>
           <StatusBadge status={status} />
         </View>
         <View style={styles.headerMeta}>
           <InfoRow icon="calendar-outline" label="Ngày đặt" value={orderDate} />
           <InfoRow icon="cube-outline" label="Loại" value={orderTypeLabel(order.orderType)} />
           <InfoRow icon="globe-outline" label="Nguồn" value={orderSourceLabel(order.orderSource)} />
-          {order.desiredDeliveryDate && (
+          {order.desiredDeliveryDate ? (
             <InfoRow
               icon="calendar-outline"
               label="Ngày muốn nhận hàng"
               value={new Date(order.desiredDeliveryDate).toLocaleString('vi-VN')}
             />
-          )}
+          ) : null}
         </View>
       </View>
 
+      {/* Tiến trình Stepper 5 bước */}
+      <OrderTrackingStepper
+        status={status}
+        orderDate={order.orderDate}
+        updatedDate={order.updatedDate}
+        autoCancelAt={order.autoCancelAt}
+        transporter={order.transporter}
+        cancelReason={order.cancelReason}
+      />
+
+      {/* Cảnh báo nợ quá hạn / vượt hạn mức 2 giờ */}
+      {Boolean(isPendingCredit) ? (
+        <View style={styles.creditWarningCard}>
+          <View style={styles.creditWarningHeader}>
+            <Ionicons name="warning" size={20} color="#D97706" />
+            <Text style={styles.creditWarningTitle}>Đơn hàng đang chờ giải tỏa công nợ</Text>
+          </View>
+          <Text style={styles.creditWarningReason}>
+            Lý do giữ đơn: {order.blockingReasons || 'Vượt hạn mức khả dụng hoặc vướng nợ quá hạn'}
+          </Text>
+          {Boolean((order.currentOverLimitAmount && order.currentOverLimitAmount > 0) || (order.overLimitAmountSnapshot && order.overLimitAmountSnapshot > 0)) ? (
+            <Text style={styles.creditWarningAmount}>
+              Số tiền nợ cần thanh toán: {formatPrice(order.currentOverLimitAmount || order.overLimitAmountSnapshot || 0)}
+            </Text>
+          ) : null}
+          <Text style={styles.creditWarningDeadline}>
+            Hạn giữ đơn (2 giờ): {order.autoCancelAt ? new Date(order.autoCancelAt).toLocaleString('vi-VN') : 'Sau 2 giờ kể từ khi đặt'}
+          </Text>
+
+          {order.paymentNotified ? (
+            <View style={styles.paymentNotifiedCard}>
+              <Ionicons name="checkmark-circle" size={20} color="#2563EB" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.paymentNotifiedTitle}>
+                  Đã báo chuyển khoản: {formatPrice(order.paymentNotifiedAmount || order.totalAmount)}
+                </Text>
+                <Text style={styles.paymentNotifiedSub}>
+                  Kế toán đang kiểm tra giao dịch để giải tỏa đơn hàng.
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          <TouchableOpacity
+            style={[styles.payDebtBtn, order.paymentNotified && { backgroundColor: '#EFF6FF', borderColor: '#3B82F6' }]}
+            onPress={() => setShowDebtPaymentModal(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="qr-code-outline" size={16} color={order.paymentNotified ? '#1D4ED8' : '#B45309'} />
+            <Text style={[styles.payDebtBtnText, order.paymentNotified && { color: '#1D4ED8' }]}>
+              {order.paymentNotified ? 'Quét lại VietQR / Thông tin chuyển khoản' : 'Xem chi tiết & Thanh toán giải tỏa đơn'}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={order.paymentNotified ? '#1D4ED8' : '#B45309'} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {/* Countdown 30 phút Hủy đơn / Đặt lại */}
+      {Boolean(canCancelOrReorder && remainingMins > 0) ? (
+        <View style={styles.countdownCard}>
+          <Ionicons name="timer-outline" size={20} color="#047857" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.countdownTitle}>Còn {remainingMins} phút để Hủy hoặc Đặt lại đơn</Text>
+            <Text style={styles.countdownSubtitle}>Đơn sẽ được khóa khi kho chuẩn bị đóng gói hàng.</Text>
+          </View>
+        </View>
+      ) : null}
+
       {/* Customer Info */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Khách hàng</Text>
-        <InfoRow icon="person-outline" label="Tên" value={order.customerName} />
-        {order.agencyName && (
-          <InfoRow icon="business-outline" label="Đại lý" value={order.agencyName} />
-        )}
-        <InfoRow icon="location-outline" label="Địa chỉ giao" value={order.shippingAddress} />
-        {order.createdByName && (
+        <Text style={styles.sectionTitle}>Thông tin người nhận & Người mua</Text>
+        {Boolean(order.customerCode) ? (
+          <InfoRow icon="id-card-outline" label="Mã NM" value={order.customerCode} />
+        ) : null}
+        <InfoRow icon="person-outline" label="Người mua" value={order.buyerName || order.customerName} />
+        {Boolean(order.deliveryContactName) ? (
+          <InfoRow icon="person-circle-outline" label="Người nhận" value={order.deliveryContactName} />
+        ) : null}
+        {Boolean(order.deliveryPhone) ? (
+          <InfoRow icon="call-outline" label="SĐT người nhận" value={order.deliveryPhone} />
+        ) : null}
+        {Boolean(order.agencyName) ? (
+          <InfoRow icon="business-outline" label="Đại lý phụ trách" value={order.agencyName} />
+        ) : null}
+        <InfoRow icon="location-outline" label="Địa chỉ giao" value={order.shippingAddress || order.buyerAddress} />
+        {Boolean(order.deliveryNote) ? (
+          <InfoRow icon="chatbox-ellipses-outline" label="Ghi chú giao hàng" value={order.deliveryNote} />
+        ) : null}
+        {Boolean(order.appNote) ? (
+          <InfoRow icon="create-outline" label="Ghi chú người mua" value={order.appNote} />
+        ) : null}
+        {Boolean(order.createdByName) ? (
           <InfoRow icon="person-circle-outline" label="Người tạo" value={order.createdByName} />
-        )}
+        ) : null}
       </View>
 
       {/* Payment */}
@@ -289,9 +513,9 @@ export function OrderDetailScreen({ route, navigation }: any) {
         <InfoRow icon="card-outline" label="Phương thức" value={order.paymentMethod} />
         <InfoRow icon="pricetag-outline" label="Mã giảm giá" value={order.promotionCode} />
         <InfoRow icon="calendar-outline" label="Kỳ hạn nợ điều chỉnh" value={order.debtTermDays != null ? `${order.debtTermDays} ngày` : null} />
-        {order.pointsRedeemed != null && order.pointsRedeemed > 0 && (
+        {Boolean(order.pointsRedeemed != null && order.pointsRedeemed > 0) ? (
           <InfoRow icon="gift-outline" label="Điểm sử dụng" value={String(order.pointsRedeemed)} />
-        )}
+        ) : null}
       </View>
 
       {/* Transporter (Chành xe) */}
@@ -312,35 +536,47 @@ export function OrderDetailScreen({ route, navigation }: any) {
             <InfoRow icon="call-outline" label="SĐT" value={order.transporter.transporterPhone} />
             <InfoRow icon="person-outline" label="Liên hệ" value={order.transporter.contactName ? `${order.transporter.contactName}${order.transporter.contactPhone ? ' - ' + order.transporter.contactPhone : ''}` : null} />
             <InfoRow icon="git-branch-outline" label="Tuyến" value={order.transporter.routeName} />
-            {order.transporter.originProvinceName && (
+            {Boolean(order.transporter.originProvinceName) ? (
               <InfoRow
                 icon="location-outline"
                 label="Lộ trình"
                 value={`${order.transporter.originProvinceName}${order.transporter.originWardName ? ' - ' + order.transporter.originWardName : ''} → ${order.transporter.destProvinceName || ''}${order.transporter.destWardName ? ' - ' + order.transporter.destWardName : ''}`}
               />
-            )}
+            ) : null}
             <InfoRow icon="car-outline" label="Biển số xe" value={order.transporter.plateNumber} />
             <InfoRow icon="person-circle-outline" label="Tài xế" value={order.transporter.driverName} />
 
-            {canUpdateTransporterStatus && (
+            {Boolean(order.transporter.driverPhone) ? (
+              <TouchableOpacity
+                style={styles.callDriverBtn}
+                onPress={() => Linking.openURL(`tel:${order.transporter?.driverPhone}`)}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="call" size={15} color="#ffffff" />
+                <Text style={styles.callDriverBtnText}>Gọi tài xế ({order.transporter.driverPhone})</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {Boolean(canUpdateTransporterStatus) ? (
               <TouchableOpacity style={styles.transporterStatusUpdateBtn} onPress={() => setShowTransporterStatusPicker(true)} activeOpacity={0.85}>
                 <Ionicons name="sync-outline" size={16} color={Colors.primary} />
                 <Text style={styles.transporterStatusUpdateText}>Cập nhật trạng thái</Text>
               </TouchableOpacity>
-            )}
+            ) : null}
           </>
         )}
       </View>
 
       {/* Invoice Info */}
-      {(order.invoiceName || order.invoiceTaxCode || order.invoiceAddress) && (
+      {Boolean(order.invoiceName || order.invoiceTaxCode || order.invoiceAddress || order.invoiceEmail) ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Xuất hóa đơn</Text>
           <InfoRow icon="document-text-outline" label="Tên công ty" value={order.invoiceName} />
           <InfoRow icon="receipt-outline" label="Mã số thuế" value={order.invoiceTaxCode} />
+          <InfoRow icon="mail-outline" label="Email nhận HĐ" value={order.invoiceEmail} />
           <InfoRow icon="location-outline" label="Địa chỉ" value={order.invoiceAddress} />
         </View>
-      )}
+      ) : null}
 
       {/* Items */}
       <View style={styles.section}>
@@ -359,15 +595,27 @@ export function OrderDetailScreen({ route, navigation }: any) {
               <Text style={styles.itemMeta}>
                 {formatPrice(item.price)} x {item.quantity}
               </Text>
-              {item.adjustedPrice != null && (
+              {item.adjustedPrice != null ? (
                 <Text style={styles.itemAdjustedPrice}>
                   Giá điều chỉnh: {formatPrice(item.adjustedPrice)}
                 </Text>
-              )}
+              ) : null}
             </View>
-            <Text style={styles.itemTotal}>
-              {formatPrice(item.price * item.quantity)}
-            </Text>
+            <View style={{ alignItems: 'flex-end', gap: 6 }}>
+              <Text style={styles.itemTotal}>
+                {formatPrice(item.price * item.quantity)}
+              </Text>
+              {status === 'COMPLETED' ? (
+                <TouchableOpacity
+                  style={styles.reviewItemBtn}
+                  onPress={() => setReviewItem(item)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="star-outline" size={13} color={Colors.primary} />
+                  <Text style={styles.reviewItemBtnText}>Đánh giá</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
           </View>
         ))}
       </View>
@@ -379,16 +627,24 @@ export function OrderDetailScreen({ route, navigation }: any) {
           <Text style={styles.summaryLabel}>Tạm tính</Text>
           <Text style={styles.summaryValue}>{formatPrice(subtotal)}</Text>
         </View>
-        {order.discountAmount > 0 && (
+        {Boolean(order.discountAmount && order.discountAmount > 0) ? (
           <View style={styles.summaryLine}>
             <Text style={[styles.summaryLabel, { color: '#0D9488' }]}>Giảm giá</Text>
             <Text style={[styles.summaryValue, { color: '#0D9488' }]}>-{formatPrice(order.discountAmount)}</Text>
           </View>
-        )}
+        ) : null}
         <View style={styles.summaryLine}>
           <Text style={styles.summaryLabel}>Phí vận chuyển</Text>
-          <Text style={styles.summaryValue}>{formatPrice(order.deliveryFee)}</Text>
+          <Text style={styles.summaryValue}>{formatPrice(order.shippingFee ?? order.deliveryFee)}</Text>
         </View>
+        {Boolean(typeof order.shippingRefundAmount === 'number' && order.shippingRefundAmount > 0) ? (
+          <View style={styles.summaryLine}>
+            <Text style={[styles.summaryLabel, { color: '#059669' }]}>Hỗ trợ hoàn phí ship</Text>
+            <Text style={[styles.summaryValue, { color: '#059669', fontWeight: '700' }]}>
+              -{formatPrice(order.shippingRefundAmount)}
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.summaryDivider} />
         <View style={styles.summaryLine}>
           <Text style={styles.grandLabel}>Tổng thanh toán</Text>
@@ -406,15 +662,36 @@ export function OrderDetailScreen({ route, navigation }: any) {
       </View>
 
       {/* Actions */}
-      {status === 'PENDING_PAYMENT' && (
+      {status === 'PENDING_PAYMENT' ? (
         <TouchableOpacity style={styles.actionBtn} onPress={handleConfirmPayment} activeOpacity={0.9}>
           <Ionicons name="checkmark-circle-outline" size={20} color={Colors.white} />
           <Text style={styles.actionBtnText}>Xác nhận thanh toán</Text>
         </TouchableOpacity>
-      )}
+      ) : null}
+
+      {/* Hủy đơn hàng trong 30 phút */}
+      {Boolean(canCancelOrReorder) ? (
+        <View style={styles.cancelSection}>
+          <TouchableOpacity
+            style={styles.cancelFullBtn}
+            onPress={handleCancelOrder}
+            disabled={cancelling}
+            activeOpacity={0.85}
+          >
+            {cancelling ? (
+              <ActivityIndicator size="small" color="#DC2626" />
+            ) : (
+              <>
+                <Ionicons name="close-circle-outline" size={18} color="#DC2626" />
+                <Text style={styles.cancelFullBtnText}>Hủy đơn hàng</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Nhân bản / Đặt lại */}
-      {order.items && order.items.length > 0 && (
+      {Boolean(order.items && order.items.length > 0) ? (
         <View style={styles.reorderSection}>
           <TouchableOpacity
             style={[styles.reorderBtn, styles.duplicateBtn]}
@@ -424,7 +701,7 @@ export function OrderDetailScreen({ route, navigation }: any) {
             <Ionicons name="copy-outline" size={18} color={Colors.primary} />
             <Text style={styles.duplicateBtnText}>Nhân bản</Text>
           </TouchableOpacity>
-          {canReorder && (
+          {canReorder ? (
             <TouchableOpacity
               style={[styles.reorderBtn, styles.reorderBtnPrimary]}
               onPress={() => openBuyerPicker('reorder')}
@@ -433,17 +710,16 @@ export function OrderDetailScreen({ route, navigation }: any) {
               <Ionicons name="refresh-outline" size={18} color={Colors.white} />
               <Text style={styles.actionBtnText}>Đặt lại</Text>
             </TouchableOpacity>
-          )}
-          {!canReorder && (
+          ) : (
             <Text style={styles.reorderHint}>
               Nút "Đặt lại" chỉ khả dụng trong 30 phút đầu và khi đơn hàng chưa được xử lý.
             </Text>
           )}
         </View>
-      )}
+      ) : null}
 
       {/* Buyer picker modal */}
-      <Modal visible={showBuyerPicker} transparent animationType="slide" onRequestClose={() => !copying && setShowBuyerPicker(false)}>
+      <Modal visible={showBuyerPicker} transparent animationType="slide" onRequestClose={() => { if (!copying) setShowBuyerPicker(false); }}>
         <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalContainer}>
             <View style={styles.modalHeader}>
@@ -478,7 +754,9 @@ export function OrderDetailScreen({ route, navigation }: any) {
                         <Text style={styles.customerItemName}>
                           {item.organizationName || `KH-${item.id}`}
                         </Text>
-                        {item.taxCode && <Text style={styles.customerItemSub}>MST: {item.taxCode}</Text>}
+                        {Boolean(item.taxCode) ? (
+                          <Text style={styles.customerItemSub}>MST: {item.taxCode}</Text>
+                        ) : null}
                       </View>
                       <View style={styles.customerItemRight}>
                         {isSelected ? (
@@ -527,7 +805,7 @@ export function OrderDetailScreen({ route, navigation }: any) {
         visible={showTransporterStatusPicker}
         transparent
         animationType="slide"
-        onRequestClose={() => !updatingTransporter && setShowTransporterStatusPicker(false)}
+        onRequestClose={() => { if (!updatingTransporter) setShowTransporterStatusPicker(false); }}
       >
         <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalContainer}>
@@ -564,6 +842,36 @@ export function OrderDetailScreen({ route, navigation }: any) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {reviewItem ? (
+        <ReviewFormModal
+          visible={!!reviewItem}
+          onClose={() => setReviewItem(null)}
+          productId={reviewItem.productId}
+          productName={reviewItem.productName}
+          productImageUrl={reviewItem.productImageUrl}
+          orderId={order.id}
+          onSubmitted={() => {
+            setReviewItem(null);
+          }}
+        />
+      ) : null}
+
+      <DebtPaymentModal
+        visible={showDebtPaymentModal}
+        targetOrderId={order.id}
+        targetOrderCode={order.orderCode}
+        amount={
+          order.currentOverLimitAmount && order.currentOverLimitAmount > 0
+            ? order.currentOverLimitAmount
+            : (order.overLimitAmountSnapshot && order.overLimitAmountSnapshot > 0
+                ? order.overLimitAmountSnapshot
+                : order.totalAmount)
+        }
+        agencyCode={user?.username}
+        onClose={() => setShowDebtPaymentModal(false)}
+        onPaymentReported={loadOrderDetail}
+      />
     </ScrollView>
   );
 }
@@ -703,6 +1011,22 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     fontWeight: FontWeight.bold,
     color: Colors.textPrimary,
+  },
+  reviewItemBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    backgroundColor: '#EFF6FF',
+  },
+  reviewItemBtnText: {
+    fontSize: 11,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
   },
   summaryLine: {
     flexDirection: 'row',
@@ -965,5 +1289,203 @@ const styles = StyleSheet.create({
   transporterStatusOptionLabelActive: {
     color: Colors.primary,
     fontWeight: FontWeight.bold,
+  },
+  errorScreen: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    backgroundColor: '#F9FAFB',
+  },
+  errorTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1F2937',
+    marginTop: 14,
+    marginBottom: 6,
+  },
+  errorSubtitle: {
+    fontSize: 14,
+    color: '#6B7280',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 20,
+  },
+  errorBtnRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+    gap: 6,
+  },
+  retryBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  trackingErrorBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    gap: 6,
+  },
+  trackingErrorBtnText: {
+    color: Colors.primary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  backErrorBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#E5E7EB',
+  },
+  backErrorBtnText: {
+    color: '#374151',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  creditWarningCard: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+    gap: 6,
+  },
+  creditWarningHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 2,
+  },
+  creditWarningTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  creditWarningReason: {
+    fontSize: 13,
+    color: '#B45309',
+    lineHeight: 18,
+  },
+  creditWarningAmount: {
+    fontSize: 13,
+    color: '#B45309',
+    fontWeight: '700',
+  },
+  creditWarningDeadline: {
+    fontSize: 12,
+    color: '#92400E',
+    fontStyle: 'italic',
+    marginTop: 2,
+  },
+  paymentNotifiedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#93C5FD',
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  paymentNotifiedTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  paymentNotifiedSub: {
+    fontSize: 11,
+    color: '#3B82F6',
+    marginTop: 2,
+  },
+  payDebtBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#FDE68A',
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+  },
+  payDebtBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  countdownCard: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  countdownTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  countdownSubtitle: {
+    fontSize: 12,
+    color: '#047857',
+    marginTop: 2,
+  },
+  callDriverBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#059669',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    marginTop: 8,
+    gap: 8,
+  },
+  callDriverBtnText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  cancelSection: {
+    marginBottom: 16,
+  },
+  cancelFullBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#F87171',
+    borderRadius: 12,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  cancelFullBtnText: {
+    color: '#DC2626',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

@@ -8,7 +8,9 @@ import com.anhtin.tmdt.backend.modules.product.entity.ProductImage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.lang.NonNull;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +32,7 @@ import com.anhtin.tmdt.backend.modules.product.repository.ProductImageRepository
 import com.anhtin.tmdt.backend.modules.product.repository.AttributeValueRepository;
 import com.anhtin.tmdt.backend.modules.product.repository.ProductTypeRepository;
 import com.anhtin.tmdt.backend.modules.product.repository.ProductRepository;
+import com.anhtin.tmdt.backend.modules.inventory.service.InventoryDocumentService;
 
 @Service
 @SuppressWarnings("null")
@@ -40,6 +43,9 @@ public class ProductService {
 
     @Autowired
     private ProductTierPriceService tierPriceService;
+
+    @Autowired
+    private InventoryDocumentService inventoryDocumentService;
 
     @Autowired
     private CategoryRepository categoryRepository;
@@ -77,10 +83,20 @@ public class ProductService {
     @Autowired
     private AgencyRepository agencyRepository;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.visibility.service.ProductVisibilityService productVisibilityService;
+
     @Transactional(readOnly = true)
     public List<ProductDTO> getProductsByCategory(Long categoryId, Long agencyId, Long customerId) {
+        return getProductsByCategory(categoryId, agencyId, customerId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductDTO> getProductsByCategory(Long categoryId, Long agencyId, Long customerId,
+            org.springframework.security.core.Authentication authentication) {
         List<Long> expandedIds = categoryService.getAllDescendantIds(categoryId);
         List<Product> products = productRepository.findProductsByCategoryIdIn(expandedIds);
+        products = productVisibilityService.filterVisibleProducts(products, authentication, agencyId, customerId);
 
         if (products.isEmpty()) return List.of();
 
@@ -89,12 +105,19 @@ public class ProductService {
     }
 
     public List<ProductDTO> getAllProducts() {
-        return getAllProducts(null, null);
+        return getAllProducts(null, null, null);
     }
 
     @Transactional(readOnly = true)
     public List<ProductDTO> getAllProducts(Long agencyId, Long customerId) {
+        return getAllProducts(agencyId, customerId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductDTO> getAllProducts(Long agencyId, Long customerId,
+            org.springframework.security.core.Authentication authentication) {
         List<Product> products = productRepository.findAllWithEagerRelations();
+        products = productVisibilityService.filterVisibleProducts(products, authentication, agencyId, customerId);
         if (products.isEmpty()) return List.of();
         List<Long> productIds = products.stream().map(Product::getId).collect(Collectors.toList());
         return batchBuildProductDTOs(products, productIds, agencyId, customerId);
@@ -102,6 +125,18 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public Page<ProductDTO> getPagedProducts(Long agencyId, Long customerId, String search, Long categoryId, Long brandId, Pageable pageable) {
+        return getPagedProducts(agencyId, customerId, search, categoryId, brandId, null, pageable, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProductDTO> getPagedProducts(Long agencyId, Long customerId, String search, Long categoryId, Long brandId, String sortBy, Pageable pageable) {
+        return getPagedProducts(agencyId, customerId, search, categoryId, brandId, sortBy, pageable, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProductDTO> getPagedProducts(Long agencyId, Long customerId, String search, Long categoryId, Long brandId, String sortBy, Pageable pageable,
+            org.springframework.security.core.Authentication authentication) {
+        Pageable effectivePageable = resolveSortPageable(pageable, sortBy);
         Page<Product> productPage;
 
         List<Long> expandedCategoryIds = null;
@@ -110,75 +145,51 @@ public class ProductService {
         }
 
         if (expandedCategoryIds != null && brandId != null) {
-            productPage = productRepository.findByCategoryIdInAndBrandId(expandedCategoryIds, brandId, pageable);
+            productPage = productRepository.findByCategoryIdInAndBrandId(expandedCategoryIds, brandId, effectivePageable);
         } else if (expandedCategoryIds != null && search != null && !search.isBlank()) {
-            productPage = productRepository.findByCategoryIdInAndSearch(expandedCategoryIds, search, pageable);
+            productPage = productRepository.findByCategoryIdInAndSearch(expandedCategoryIds, search, effectivePageable);
         } else if (expandedCategoryIds != null) {
-            productPage = productRepository.findByCategoryIdIn(expandedCategoryIds, pageable);
+            productPage = productRepository.findByCategoryIdIn(expandedCategoryIds, effectivePageable);
         } else if (brandId != null && search != null && !search.isBlank()) {
-            productPage = productRepository.findByBrandIdAndSearch(brandId, search, pageable);
+            productPage = productRepository.findByBrandIdAndSearch(brandId, search, effectivePageable);
         } else if (brandId != null) {
-            productPage = productRepository.findByBrandId(brandId, pageable);
+            productPage = productRepository.findByBrandId(brandId, effectivePageable);
         } else if (search != null && !search.isBlank()) {
-            productPage = productRepository.findByNameContainingIgnoreCaseOrProductCodeContainingIgnoreCase(search, search, pageable);
+            productPage = productRepository.findByNameContainingIgnoreCaseOrProductCodeContainingIgnoreCase(search, search, effectivePageable);
         } else {
-            productPage = productRepository.findAll(pageable);
+            productPage = productRepository.findAll(effectivePageable);
         }
 
         if (productPage.isEmpty()) return Page.empty();
 
-        List<Long> productIds = productPage.getContent().stream().map(Product::getId).collect(Collectors.toList());
+        List<Product> content = productVisibilityService.filterVisibleProducts(
+                productPage.getContent(), authentication, agencyId, customerId);
+        if (content.isEmpty()) return new PageImpl<>(List.of(), effectivePageable, 0);
+        List<Long> productIds = content.stream().map(Product::getId).collect(Collectors.toList());
+        List<ProductDTO> dtos = batchBuildProductDTOs(content, productIds, agencyId, customerId);
 
-        Map<Long, List<ProductImage>> imagesByProduct = productImageRepository.findByProductIdIn(productIds)
-                .stream()
-                .collect(Collectors.groupingBy(pi -> pi.getProduct().getId()));
-
-        Map<Long, PriceListService.ResolvedPriceInfo> pricesByProduct =
-                priceListService.getResolvedPriceInfoForProducts(productIds, agencyId, customerId);
-
-        Map<Long, java.time.LocalDateTime> latestChangeByProduct = new HashMap<>();
-        if (agencyId != null) {
-            List<AgencyProductPriceHistory> histories = agencyProductPriceHistoryRepository
-                    .findLatestByAgencyIdAndProductIdIn(agencyId, productIds);
-            for (var h : histories) {
-                latestChangeByProduct.put(h.getProduct().getId(), h.getChangedAt());
-            }
-        }
-
-        Integer discountDays = systemConfigService.getDiscountMaxDays();
-
-        List<ProductDTO> dtos = productPage.getContent().stream()
-                .map(p -> {
-                    List<ProductImage> images = imagesByProduct.getOrDefault(p.getId(), List.of());
-                    ProductDTO dto = new ProductDTO(p, images);
-                    PriceListService.ResolvedPriceInfo priceInfo = pricesByProduct.getOrDefault(p.getId(), new PriceListService.ResolvedPriceInfo());
-                    dto.setAppliedPrice(priceInfo.getPrice());
-                    dto.setAppliedPriceListName(priceInfo.getPriceListName());
-                    dto.setAppliedPriceListId(priceInfo.getPriceListId());
-                    java.time.LocalDateTime changeAt = latestChangeByProduct.get(p.getId());
-                    boolean showDiscount = true;
-                    if (changeAt != null) {
-                        long daysDiff = java.time.temporal.ChronoUnit.DAYS.between(changeAt, java.time.LocalDateTime.now());
-                        if (daysDiff > discountDays) {
-                            showDiscount = false;
-                        }
-                    }
-                    if (showDiscount && priceInfo.getOldPrice() != null && priceInfo.getOldPrice() > 0) {
-                        dto.setOldAppliedPrice(priceInfo.getOldPrice());
-                        double diff = priceInfo.getPrice() - priceInfo.getOldPrice();
-                        dto.setPriceChangeRatio((diff / priceInfo.getOldPrice()) * 100);
-                    } else {
-                        dto.setOldAppliedPrice(null);
-                        dto.setPriceChangeRatio(null);
-                    }
-                    return dto;
-                })
-                .collect(Collectors.toList());
-
-        return new PageImpl<>(dtos, pageable, productPage.getTotalElements());
+        long total = content.size() < productPage.getContent().size() && productPage.getNumber() == 0
+                ? content.size()
+                : productPage.getTotalElements();
+        return new PageImpl<>(dtos, effectivePageable, total);
     }
 
-    private List<ProductDTO> batchBuildProductDTOs(List<Product> products, List<Long> productIds, Long agencyId, Long customerId) {
+    private Pageable resolveSortPageable(Pageable pageable, String sortBy) {
+        if (sortBy == null || sortBy.isBlank()) {
+            return pageable;
+        }
+        Sort sort = switch (sortBy.trim().toLowerCase()) {
+            case "rating_desc" -> Sort.by(Sort.Order.desc("averageRating"), Sort.Order.desc("reviewCount"));
+            case "favorite_desc" -> Sort.by(Sort.Order.desc("favoriteCount"), Sort.Order.desc("id"));
+            case "price_asc" -> Sort.by(Sort.Order.asc("basePrice"));
+            case "price_desc" -> Sort.by(Sort.Order.desc("basePrice"));
+            case "newest" -> Sort.by(Sort.Order.desc("id"));
+            default -> pageable.getSort();
+        };
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sort);
+    }
+
+    public List<ProductDTO> batchBuildProductDTOs(List<Product> products, List<Long> productIds, Long agencyId, Long customerId) {
         Map<Long, List<ProductImage>> imagesByProduct = productImageRepository.findByProductIdIn(productIds)
                 .stream()
                 .collect(Collectors.groupingBy(pi -> pi.getProduct().getId()));
@@ -235,8 +246,18 @@ public class ProductService {
     }
 
     public ProductDTO getProductById(@NonNull Long id, Long agencyId, Long customerId, @NonNull Integer quantity) {
+        return getProductById(id, agencyId, customerId, quantity, null);
+    }
+
+    public ProductDTO getProductById(@NonNull Long id, Long agencyId, Long customerId, @NonNull Integer quantity,
+            org.springframework.security.core.Authentication authentication) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Product not found"));
+        if (!productVisibilityService.isProductVisible(product, authentication, agencyId, customerId)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Sản phẩm này hiện không hiển thị cho đối tượng của bạn");
+        }
         List<ProductImage> images = productImageRepository.findByProductIdOrderBySortOrderAsc(id);
         ProductDTO dto = new ProductDTO(product, images);
         PriceListService.ResolvedPriceInfo priceInfo = priceListService.getResolvedPriceInfo(id, agencyId, customerId);
@@ -307,6 +328,7 @@ public class ProductService {
         }
         product.setIsAppVisible(request.getIsAppVisible() != null ? request.getIsAppVisible() : true);
         product.setIsWebVisible(request.getIsWebVisible() != null ? request.getIsWebVisible() : true);
+        product.setCommissionEligible(request.getCommissionEligible() != null ? request.getCommissionEligible() : true);
         product.setShowDiscount(request.getShowDiscount() != null ? request.getShowDiscount() : false);
         product.setTags(request.getTags());
         product.setBravoOrder(request.getBravoOrder());
@@ -353,6 +375,10 @@ public class ProductService {
         // Hook: Thêm sản phẩm mới vào tất cả bảng giá hiện có
         priceListService.onProductCreated(savedProduct);
 
+        if (request.getStockQuantity() != null && request.getStockQuantity() > 0) {
+            inventoryDocumentService.initializeOpeningStockForNewProduct(savedProduct, request.getStockQuantity());
+        }
+
         List<ProductImage> images = productImageRepository.findByProductIdOrderBySortOrderAsc(savedProduct.getId());
         return new ProductDTO(savedProduct, images);
     }
@@ -381,6 +407,7 @@ public class ProductService {
 
         product.setIsAppVisible(request.getIsAppVisible() != null ? request.getIsAppVisible() : true);
         product.setIsWebVisible(request.getIsWebVisible() != null ? request.getIsWebVisible() : true);
+        product.setCommissionEligible(request.getCommissionEligible() != null ? request.getCommissionEligible() : true);
         product.setShowDiscount(request.getShowDiscount() != null ? request.getShowDiscount() : false);
         product.setTags(request.getTags());
         product.setBravoOrder(request.getBravoOrder());
@@ -430,6 +457,16 @@ public class ProductService {
 
         List<ProductImage> images = productImageRepository.findByProductIdOrderBySortOrderAsc(updatedProduct.getId());
         return new ProductDTO(updatedProduct, images);
+    }
+
+    @Transactional
+    public ProductDTO updateCommissionEligible(@NonNull Long id, boolean commissionEligible) {
+        Product product = productRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Product not found"));
+        product.setCommissionEligible(commissionEligible);
+        Product saved = productRepository.save(product);
+        List<ProductImage> images = productImageRepository.findByProductIdOrderBySortOrderAsc(saved.getId());
+        return new ProductDTO(saved, images);
     }
 
     @Transactional

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { creditApi, agencyApi, agencyDebtApi, CreditDetail, AgencyDTO } from '@/lib/api';
+import { creditApi, agencyApi, agencyDebtApi, CreditDetail, CreditBreakdownDTO, AgencyDTO } from '@/lib/api';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -39,14 +39,15 @@ function StatCard({ label, value, sub, color }: { label: string; value: string; 
   );
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Modal({ title, onClose, children, maxWidth = 480 }: { title: string; onClose: () => void; children: React.ReactNode; maxWidth?: number | string }) {
   return (
     <div style={{
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)',
-      zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center',
+      zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
     }}>
       <div style={{
-        background: '#1e293b', borderRadius: 16, padding: 32, minWidth: 380, maxWidth: 480,
+        background: '#1e293b', borderRadius: 16, padding: 32, minWidth: 380, width: '100%', maxWidth,
+        maxHeight: '90vh', overflowY: 'auto',
         border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
@@ -70,7 +71,9 @@ function CreditManagementContent() {
   const [success, setSuccess]           = useState('');
 
   // Modal state
-  const [modal, setModal] = useState<'limit' | 'deposit' | 'payment' | null>(null);
+  const [modal, setModal] = useState<'limit' | 'deposit' | 'payment' | 'breakdown' | null>(null);
+  const [breakdown, setBreakdown]       = useState<CreditBreakdownDTO | null>(null);
+  const [loadingBreakdown, setLoadingBreakdown] = useState(false);
   const [inputAmount, setInputAmount]   = useState('');
   const [inputOrderId, setInputOrderId] = useState('');
   const [depositNotes, setDepositNotes] = useState('');
@@ -110,6 +113,7 @@ function CreditManagementContent() {
   }, [isCompany, agencyIdFromToken, searchParams]);
 
   const [currentDebts, setCurrentDebts] = useState<any[]>([]);
+  const [debtFilter, setDebtFilter]     = useState<'ALL' | 'UNPAID' | 'PAID'>('ALL');
 
   const loadDetail = useCallback(async (id: number) => {
     setLoading(true);
@@ -148,6 +152,20 @@ function CreditManagementContent() {
     setInputOrderId(''); 
     setDepositNotes('');
     setOrderDebts([]); 
+  };
+
+  const handleOpenBreakdown = async () => {
+    if (!selectedId) return;
+    setModal('breakdown');
+    setLoadingBreakdown(true);
+    try {
+      const data = await creditApi.getBreakdown(selectedId);
+      setBreakdown(data);
+    } catch (e: any) {
+      setError(e?.message || 'Không thể tải bóc tách HMKD');
+    } finally {
+      setLoadingBreakdown(false);
+    }
   };
 
   const [orderDebts, setOrderDebts] = useState<any[]>([]);
@@ -278,7 +296,7 @@ function CreditManagementContent() {
               if (!agency) return null;
               return (
                 <div style={{
-                  background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
+                  background: 'var(--bg-card)', border: '1px solid var(--border)',
                   borderRadius: 16, padding: '20px 24px', marginBottom: 24,
                   display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap',
                 }}>
@@ -291,8 +309,8 @@ function CreditManagementContent() {
                     {agency.name?.charAt(0)?.toUpperCase() || '?'}
                   </div>
                   <div style={{ flex: 1, minWidth: 200 }}>
-                    <div style={{ fontSize: 18, fontWeight: 700, color: '#f1f5f9' }}>{agency.name}</div>
-                    <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 6, fontSize: 13, color: '#94a3b8' }}>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>{agency.name}</div>
+                    <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
                       {agency.phone && <span>📞 {agency.phone}</span>}
                       {agency.representativeName && <span>👤 {agency.representativeName}</span>}
                       {agency.billingAddress && <span>📍 {agency.billingAddress}</span>}
@@ -327,22 +345,50 @@ function CreditManagementContent() {
               );
             })()}
 
+            {/* Action Bar */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+              <button
+                onClick={handleOpenBreakdown}
+                style={{
+                  background: 'linear-gradient(135deg, #0284c7, #2563eb)',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: 10,
+                  padding: '9px 18px',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  boxShadow: '0 4px 12px rgba(37,99,235,0.25)',
+                }}
+              >
+                🔍 Bóc tách & Giải trình HMKD
+              </button>
+            </div>
+
             {/* Stats grid */}
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 24 }}>
               <StatCard label="Hạn mức khả dụng (HMKD)" value={fmt(detail.hmkd)}
-                sub="= Hạn mức − (Dư nợ + Nợ bảo lãnh) + Ký quỹ" color="#38bdf8" />
+                sub="= Hạn mức − (Dư nợ + Nợ bảo lãnh) + Ký quỹ − ĐH chờ xử lý" color="#38bdf8" />
               <StatCard label="Hạn mức tín dụng" value={fmt(detail.creditLimit)} color="#818cf8" />
+              <StatCard label="Tổng nạp ký quỹ" value={fmt(detail.totalDepositedAmount ?? detail.vtcAvailable)}
+                sub="Tổng giá trị cọc / nạp ký quỹ đã ghi nhận" color="#3b82f6" />
+              <StatCard label="Ví ký quỹ khả dụng" value={fmt(detail.vtcAvailable)}
+                sub="Giá trị ví ký quỹ hiện tại sau khi trừ tạm giữ"
+                color="#f59e0b" />
+              <StatCard label="Ví ký quỹ tạm giữ" value={fmt(detail.vtcHold)}
+                sub="Tạm giữ khi đơn hàng liên quan đến Người mua bị nợ quá hạn chưa được thanh toán"
+                color="#a78bfa" />
+              <StatCard label="Đơn hàng đang giữ HMKD" value={fmt(detail.pendingOrdersAmount || 0)}
+                sub="Đơn chờ duyệt / chờ xác nhận / soạn hàng giữ hạn mức"
+                color={(detail.pendingOrdersAmount || 0) > 0 ? '#f43f5e' : '#64748b'} />
               <StatCard label="Dư nợ (Khách hàng)" value={fmt(detail.totalDebt)}
                 sub={detail.overdueDebts.length > 0 ? `${detail.overdueDebts.length} khoản quá hạn` : 'Không có nợ quá hạn'}
                 color={detail.totalDebt > 0 ? '#ef4444' : '#22c55e'} />
               <StatCard label="Nợ bảo lãnh (Người mua)" value={fmt(detail.guaranteeDebt)}
                 color={detail.guaranteeDebt > 0 ? '#f43f5e' : '#10b981'} />
-              <StatCard label="Ví ký quỹ khả dụng" value={fmt(detail.vtcAvailable)}
-                sub="Giá trị còn lại của ví ký quỹ sau khi trừ khoản bị tạm giữ do nợ quá hạn"
-                color="#f59e0b" />
-              <StatCard label="Ví ký quỹ tạm giữ" value={fmt(detail.vtcHold)}
-                sub="Tạm giữ khi đơn hàng liên quan đến Người mua bị nợ quá hạn chưa được thanh toán"
-                color="#a78bfa" />
             </div>
 
             {/* Deposit contract info */}
@@ -471,57 +517,130 @@ function CreditManagementContent() {
             )}
 
             {/* Current individual debts */}
-            <div style={{
-              background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
-              borderRadius: 16, padding: 24, marginBottom: 24,
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <h2 style={{ color: '#f1f5f9', fontWeight: 700, fontSize: 16, margin: 0 }}>
-                  📂 Danh sách công nợ chi tiết
-                </h2>
-                <Link href={`/credit/debts?agencyId=${selectedId}`}>
-                  <span style={{ fontSize: 12, color: '#38bdf8', cursor: 'pointer', textDecoration: 'underline' }}>
-                    Xem tất cả & quản lý
-                  </span>
-                </Link>
-              </div>
-              {currentDebts.length === 0 ? (
-                <div style={{ color: '#64748b', textAlign: 'center', padding: 32 }}>Không có khoản nợ nào</div>
-              ) : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                    <thead>
-                      <tr style={{ color: '#94a3b8' }}>
-                        {['Mã nợ', 'Đơn hàng', 'Hạng mục', 'Kỳ hạn', 'Giá trị nợ', 'Còn lại', 'Hạn thanh toán'].map(h => (
-                          <th key={h} style={{ textAlign: 'left', padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{h}</th>
+            {(() => {
+              const filteredCurrentDebts = currentDebts.filter(d => {
+                if (debtFilter === 'UNPAID') return (d.remainingToCollect ?? 0) > 0;
+                if (debtFilter === 'PAID') return (d.remainingToCollect ?? 0) <= 0 || (d.paidValue ?? 0) > 0 || (d.guaranteeOffsetValue ?? 0) > 0;
+                return true;
+              });
+
+              return (
+                <div style={{
+                  background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
+                  borderRadius: 16, padding: 24, marginBottom: 24,
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                      <h2 style={{ color: '#f1f5f9', fontWeight: 700, fontSize: 16, margin: 0 }}>
+                        📂 Danh sách công nợ chi tiết & Lịch sử cấn trừ
+                      </h2>
+                      {/* Filter tabs */}
+                      <div style={{ display: 'flex', background: 'rgba(255,255,255,0.05)', borderRadius: 8, padding: 2, gap: 4 }}>
+                        {[
+                          { id: 'ALL', label: `Tất cả (${currentDebts.length})` },
+                          { id: 'UNPAID', label: `Còn nợ (${currentDebts.filter(d => (d.remainingToCollect ?? 0) > 0).length})` },
+                          { id: 'PAID', label: `Đã TT / Cấn trừ (${currentDebts.filter(d => (d.remainingToCollect ?? 0) <= 0 || (d.paidValue ?? 0) > 0).length})` },
+                        ].map(t => (
+                          <button
+                            key={t.id}
+                            onClick={() => setDebtFilter(t.id as any)}
+                            style={{
+                              border: 'none',
+                              padding: '5px 12px',
+                              borderRadius: 6,
+                              fontSize: 12,
+                              fontWeight: debtFilter === t.id ? 600 : 400,
+                              background: debtFilter === t.id ? 'var(--primary)' : 'transparent',
+                              color: debtFilter === t.id ? '#fff' : 'var(--text-secondary)',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {t.label}
+                          </button>
                         ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {currentDebts.map((d, i) => (
-                        <tr key={d.id} style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
-                          <td style={{ padding: '10px 12px' }}><code>{d.debtCode}</code></td>
-                          <td style={{ padding: '10px 12px' }}>
-                            <Link href={`/orders/${d.orderId}`}>
-                              <span style={{ color: '#38bdf8', textDecoration: 'underline' }}>#{d.orderId}</span>
-                            </Link>
-                          </td>
-                          <td style={{ padding: '10px 12px', color: '#94a3b8' }}>{d.jobCategory}</td>
-                          <td style={{ padding: '10px 12px', color: '#94a3b8' }}>{d.debtTermDays} ngày</td>
-                          <td style={{ padding: '10px 12px' }}>{fmt(d.value)}</td>
-                          <td style={{ padding: '10px 12px', fontWeight: 600, color: d.remainingToCollect > 0 ? '#ef4444' : '#22c55e' }}>
-                            {fmt(d.remainingToCollect)}
-                          </td>
-                          <td style={{ padding: '10px 12px', color: new Date(d.dueDate) < new Date() && d.remainingToCollect > 0 ? '#ef4444' : '#94a3b8' }}>
-                            {fmtDate(d.dueDate)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </div>
+                    </div>
+                    <Link href={`/credit/debts?agencyId=${selectedId}`}>
+                      <span style={{ fontSize: 12, color: '#38bdf8', cursor: 'pointer', textDecoration: 'underline' }}>
+                        Xem trang Sổ nợ chuyên sâu ↗
+                      </span>
+                    </Link>
+                  </div>
+                  {filteredCurrentDebts.length === 0 ? (
+                    <div style={{ color: '#64748b', textAlign: 'center', padding: 32 }}>Không có khoản công nợ nào trong mục này</div>
+                  ) : (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                        <thead>
+                          <tr style={{ color: '#94a3b8' }}>
+                            {['Mã nợ', 'Đơn hàng', 'Hạng mục', 'Kỳ hạn', 'Giá trị gốc', 'Đã thanh toán', 'Cấn trừ TBL', 'Còn lại', 'Trạng thái', 'Hạn / Ngày TT'].map(h => (
+                              <th key={h} style={{ textAlign: 'left', padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredCurrentDebts.map((d, i) => {
+                            const isPaid = (d.remainingToCollect ?? 0) <= 0 && ((d.paidValue ?? 0) > 0 || (d.guaranteeOffsetValue ?? 0) > 0);
+                            const isOffset = (d.guaranteeOffsetValue ?? 0) > 0;
+                            const isExcess = (d.remainingToCollect ?? 0) < 0 || d.debtType === 'PAYMENT';
+                            const isUnpaid = (d.remainingToCollect ?? 0) > 0;
+
+                            return (
+                              <tr key={d.id} style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
+                                <td style={{ padding: '10px 12px' }}><code>{d.debtCode}</code></td>
+                                <td style={{ padding: '10px 12px' }}>
+                                  {d.orderId ? (
+                                    <Link href={`/orders/${d.orderId}`}>
+                                      <span style={{ color: '#38bdf8', textDecoration: 'underline' }}>#{d.orderId}</span>
+                                    </Link>
+                                  ) : (
+                                    <span style={{ color: '#64748b' }}>—</span>
+                                  )}
+                                </td>
+                                <td style={{ padding: '10px 12px', color: '#94a3b8' }}>{d.jobCategory}</td>
+                                <td style={{ padding: '10px 12px', color: '#64748b' }}>{d.debtTermDays ? `${d.debtTermDays}n` : '—'}</td>
+                                <td style={{ padding: '10px 12px', fontWeight: 500 }}>{fmt(d.value)}</td>
+                                <td style={{ padding: '10px 12px', color: '#22c55e', fontWeight: 600 }}>{fmt(d.paidValue || 0)}</td>
+                                <td style={{ padding: '10px 12px', color: '#06b6d4', fontWeight: 600 }}>{fmt(d.guaranteeOffsetValue || 0)}</td>
+                                <td style={{ padding: '10px 12px', fontWeight: 700, color: isUnpaid ? '#ef4444' : (isExcess ? '#c084fc' : '#22c55e') }}>
+                                  {fmt(d.remainingToCollect)}
+                                </td>
+                                <td style={{ padding: '10px 12px' }}>
+                                  {isPaid ? (
+                                    <span style={{ padding: '3px 8px', borderRadius: 4, background: 'rgba(34,197,94,0.15)', color: '#22c55e', fontSize: 11, fontWeight: 600 }}>
+                                      ✅ Đã thanh toán
+                                    </span>
+                                  ) : isOffset ? (
+                                    <span style={{ padding: '3px 8px', borderRadius: 4, background: 'rgba(6,182,212,0.15)', color: '#06b6d4', fontSize: 11, fontWeight: 600 }}>
+                                      🔄 Cấn trừ TBL
+                                    </span>
+                                  ) : isExcess ? (
+                                    <span style={{ padding: '3px 8px', borderRadius: 4, background: 'rgba(168,85,247,0.15)', color: '#c084fc', fontSize: 11, fontWeight: 600 }}>
+                                      💰 Dư có / Nạp tiền
+                                    </span>
+                                  ) : (
+                                    <span style={{ padding: '3px 8px', borderRadius: 4, background: 'rgba(239,68,68,0.15)', color: '#ef4444', fontSize: 11, fontWeight: 600 }}>
+                                      ⏳ Còn nợ
+                                    </span>
+                                  )}
+                                </td>
+                                <td style={{ padding: '10px 12px', color: '#94a3b8', fontSize: 12 }}>
+                                  {d.paymentDate ? (
+                                    <span style={{ color: '#22c55e' }}>Đã trả: {fmtDate(d.paymentDate)}</span>
+                                  ) : (
+                                    <span>Hạn: {fmtDate(d.dueDate)}</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
 
             {/* Customer debt list */}
             <div style={{
@@ -640,7 +759,7 @@ function CreditManagementContent() {
           <label style={{ color: '#94a3b8', fontSize: 13 }}>Hạn mức mới (VND)</label>
           <input
             id="input-credit-limit"
-            type="number" min="0" value={inputAmount}
+            type="number" min="0" step="any" value={inputAmount}
             onChange={e => setInputAmount(e.target.value)}
             placeholder="Ví dụ: 100000000"
             style={inputStyle}
@@ -666,8 +785,8 @@ function CreditManagementContent() {
                 value={selectedContractId ?? ''}
                 onChange={e => setSelectedContractId(e.target.value ? Number(e.target.value) : null)}
                 style={{
-                  width: '100%', padding: '10px 14px', background: '#0f172a', border: '1px solid #334155',
-                  borderRadius: 8, color: '#f1f5f9', fontSize: 14, outline: 'none',
+                  width: '100%', padding: '10px 14px', background: 'var(--input-bg)', border: '1px solid var(--border)',
+                  borderRadius: 8, color: 'var(--text-primary)', fontSize: 14, outline: 'none',
                 }}
               >
                 {depositContracts.map(c => (
@@ -694,7 +813,7 @@ function CreditManagementContent() {
           <label style={{ color: '#94a3b8', fontSize: 13 }}>Số tiền nạp (VND)</label>
           <input
             id="input-deposit-amount"
-            type="number" min="0" value={inputAmount}
+            type="number" min="0" step="any" value={inputAmount}
             onChange={e => setInputAmount(e.target.value)}
             placeholder="Ví dụ: 5000000"
             style={inputStyle}
@@ -724,7 +843,7 @@ function CreditManagementContent() {
           <label style={{ color: '#94a3b8', fontSize: 13 }}>Số tiền thanh toán (VND)</label>
           <input
             id="input-payment-amount"
-            type="number" min="0" value={inputAmount}
+            type="number" min="0" step="any" value={inputAmount}
             onChange={e => setInputAmount(e.target.value)}
             placeholder="Ví dụ: 2000000"
             style={inputStyle}
@@ -790,6 +909,210 @@ function CreditManagementContent() {
         </Modal>
       )}
 
+      {modal === 'breakdown' && (
+        <Modal title="🔍 Bóc tách & Giải trình Hạn mức khả dụng (HMKD)" onClose={closeModal} maxWidth={720}>
+          {loadingBreakdown && (
+            <div style={{ textAlign: 'center', color: '#94a3b8', padding: 40 }}>
+              <div style={{ fontSize: 28, marginBottom: 10, animation: 'spin 1s linear infinite' }}>⟳</div>
+              Đang tính toán và bóc tách các dòng công nợ...
+            </div>
+          )}
+
+          {!loadingBreakdown && breakdown && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {/* Formula Callout */}
+              <div style={{
+                background: 'rgba(2,132,199,0.1)',
+                border: '1px solid rgba(2,132,199,0.3)',
+                borderRadius: 12,
+                padding: '14px 18px',
+                color: '#e0f2fe',
+                fontSize: 13,
+                lineHeight: 1.6,
+              }}>
+                <div style={{ fontWeight: 700, color: '#38bdf8', marginBottom: 4 }}>📐 Công thức tính toán chi tiết:</div>
+                <div style={{ fontFamily: 'monospace', fontSize: 13 }}>{breakdown.formulaExplanation}</div>
+              </div>
+
+              {/* Summary Stats Matrix */}
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: 12,
+              }}>
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>Hạn mức tín dụng</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: '#818cf8' }}>{fmt(breakdown.creditLimit)}</div>
+                </div>
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>Tổng nạp ký quỹ</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: '#3b82f6' }}>{fmt(breakdown.totalDepositedAmount)}</div>
+                </div>
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>Ví ký quỹ khả dụng</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: '#f59e0b' }}>{fmt(breakdown.vtcAvailable)}</div>
+                </div>
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>Dư nợ khách hàng</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: breakdown.totalDebt > 0 ? '#ef4444' : '#22c55e' }}>{fmt(breakdown.totalDebt)}</div>
+                </div>
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>Nợ bảo lãnh</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: breakdown.guaranteeDebt > 0 ? '#f43f5e' : '#10b981' }}>{fmt(breakdown.guaranteeDebt)}</div>
+                </div>
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>Đơn hàng đang giữ HMKD</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: breakdown.pendingOrdersAmount > 0 ? '#f43f5e' : '#64748b' }}>{fmt(breakdown.pendingOrdersAmount)}</div>
+                </div>
+                <div style={{ background: 'rgba(2,132,199,0.15)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(2,132,199,0.4)', gridColumn: 'span 2' }}>
+                  <div style={{ fontSize: 12, color: '#38bdf8', fontWeight: 600 }}>HẠN MỨC KHẢ DỤNG THỰC TẾ (HMKD)</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#38bdf8' }}>{fmt(breakdown.hmkd)}</div>
+                </div>
+              </div>
+
+              {/* Pending Orders Detail Section */}
+              <div style={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, overflow: 'hidden' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 600, fontSize: 13, color: '#f1f5f9' }}>
+                    📦 Đơn hàng đang giữ hạn mức ({breakdown.pendingOrdersList?.length || 0})
+                  </span>
+                  <span style={{ fontSize: 12, color: '#f43f5e', fontWeight: 600 }}>
+                    Tổng: {fmt(breakdown.pendingOrdersAmount)}
+                  </span>
+                </div>
+                {(!breakdown.pendingOrdersList || breakdown.pendingOrdersList.length === 0) ? (
+                  <div style={{ padding: '16px', color: '#64748b', fontSize: 12, textAlign: 'center' }}>
+                    Không có đơn hàng nào đang giữ hạn mức.
+                  </div>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                    <thead>
+                      <tr style={{ color: '#94a3b8', borderBottom: '1px solid rgba(255,255,255,0.06)', textAlign: 'left' }}>
+                        <th style={{ padding: '8px 12px' }}>Mã đơn hàng</th>
+                        <th style={{ padding: '8px 12px' }}>Trạng thái</th>
+                        <th style={{ padding: '8px 12px', textAlign: 'right' }}>Giá trị giữ</th>
+                        <th style={{ padding: '8px 12px' }}>Tự hủy lúc</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {breakdown.pendingOrdersList.map(o => (
+                        <tr key={o.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                          <td style={{ padding: '8px 12px', color: '#38bdf8', fontWeight: 600 }}>{o.orderCode}</td>
+                          <td style={{ padding: '8px 12px' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: 4, background: 'rgba(244,63,94,0.15)', color: '#f43f5e', fontSize: 11 }}>
+                              {o.status}
+                            </span>
+                          </td>
+                          <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 600, color: '#f8fafc' }}>
+                            {fmt(o.amount)}
+                          </td>
+                          <td style={{ padding: '8px 12px', color: '#94a3b8', fontSize: 11 }}>
+                            {o.autoCancelAt ? fmtDate(o.autoCancelAt) : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              {/* Settled & Offset Debts Section */}
+              <div style={{ border: '1px solid rgba(34,197,94,0.2)', borderRadius: 10, overflow: 'hidden' }}>
+                <div style={{ background: 'rgba(34,197,94,0.08)', padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 600, fontSize: 13, color: '#86efac' }}>
+                    💳 Các khoản công nợ đã thanh toán & Cấn trừ ({breakdown.settledDebtsList?.length || 0})
+                  </span>
+                  <span style={{ fontSize: 12, color: '#22c55e', fontWeight: 600 }}>
+                    Tổng đã trả/cấn trừ: {fmt(breakdown.settledDebtsList?.reduce((s, d) => s + (d.paidValue || 0) + (d.guaranteeOffsetValue || 0), 0) || 0)}
+                  </span>
+                </div>
+                {(!breakdown.settledDebtsList || breakdown.settledDebtsList.length === 0) ? (
+                  <div style={{ padding: '16px', color: '#64748b', fontSize: 12, textAlign: 'center' }}>
+                    Chưa có khoản công nợ nào được thanh toán hoặc cấn trừ.
+                  </div>
+                ) : (
+                  <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                      <thead>
+                        <tr style={{ color: '#94a3b8', borderBottom: '1px solid rgba(255,255,255,0.06)', textAlign: 'left' }}>
+                          <th style={{ padding: '8px 12px' }}>Mã nợ</th>
+                          <th style={{ padding: '8px 12px' }}>Đơn hàng</th>
+                          <th style={{ padding: '8px 12px', textAlign: 'right' }}>Giá trị gốc</th>
+                          <th style={{ padding: '8px 12px', textAlign: 'right' }}>Đã thanh toán / Cấn trừ</th>
+                          <th style={{ padding: '8px 12px', textAlign: 'right' }}>Còn nợ</th>
+                          <th style={{ padding: '8px 12px' }}>Loại & Ngày thanh toán</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {breakdown.settledDebtsList.map(d => (
+                          <tr key={d.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                            <td style={{ padding: '8px 12px', color: '#38bdf8', fontWeight: 600 }}>{d.debtCode}</td>
+                            <td style={{ padding: '8px 12px' }}>{d.orderId ? `#${d.orderId}` : '—'}</td>
+                            <td style={{ padding: '8px 12px', textAlign: 'right' }}>{fmt(d.originalValue)}</td>
+                            <td style={{ padding: '8px 12px', textAlign: 'right', color: '#22c55e', fontWeight: 600 }}>
+                              {fmt((d.paidValue || 0) + (d.guaranteeOffsetValue || 0))}
+                            </td>
+                            <td style={{ padding: '8px 12px', textAlign: 'right', color: d.remainingToCollect > 0 ? '#ef4444' : '#64748b' }}>
+                              {fmt(d.remainingToCollect)}
+                            </td>
+                            <td style={{ padding: '8px 12px', fontSize: 11 }}>
+                              <span style={{ 
+                                padding: '2px 6px', borderRadius: 4, marginRight: 6,
+                                background: d.settlementType === 'CẤN_TRỪ_TBL' ? 'rgba(6,182,212,0.15)' : (d.settlementType === 'DƯ_CÓ_NẠP_TIỀN' ? 'rgba(168,85,247,0.15)' : 'rgba(34,197,94,0.15)'),
+                                color: d.settlementType === 'CẤN_TRỪ_TBL' ? '#06b6d4' : (d.settlementType === 'DƯ_CÓ_NẠP_TIỀN' ? '#c084fc' : '#22c55e'),
+                                fontWeight: 600,
+                              }}>
+                                {d.settlementType}
+                              </span>
+                              <span style={{ color: '#94a3b8' }}>{d.paymentDate ? fmtDate(d.paymentDate) : (d.recordingDate ? fmtDate(d.recordingDate) : '—')}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Overdue Debts & Grace Period Debts */}
+              {((breakdown.overdueDebtsList && breakdown.overdueDebtsList.length > 0) || (breakdown.gracePeriodDebtsList && breakdown.gracePeriodDebtsList.length > 0)) && (
+                <div style={{ border: '1px solid rgba(239,68,68,0.2)', borderRadius: 10, overflow: 'hidden' }}>
+                  <div style={{ background: 'rgba(239,68,68,0.08)', padding: '10px 14px', fontWeight: 600, fontSize: 13, color: '#fca5a5' }}>
+                    ⚠️ Khoản nợ quá hạn & Đang trong thời gian ân hạn
+                  </div>
+                  {breakdown.overdueDebtsList && breakdown.overdueDebtsList.length > 0 && (
+                    <div style={{ padding: '10px 14px' }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: '#ef4444', marginBottom: 6 }}>Nợ quá hạn (Đã hết ân hạn - Chặn đơn & tính lãi phạt):</div>
+                      {breakdown.overdueDebtsList.map(d => (
+                        <div key={d.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px dashed rgba(255,255,255,0.05)' }}>
+                          <span>{d.debtCode || `Nợ #${d.id}`} {d.orderCode ? `(Đơn ${d.orderCode})` : ''} - Quá hạn {d.daysOverdue} ngày</span>
+                          <span style={{ color: '#ef4444', fontWeight: 600 }}>{fmt(d.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {breakdown.gracePeriodDebtsList && breakdown.gracePeriodDebtsList.length > 0 && (
+                    <div style={{ padding: '10px 14px', background: 'rgba(245,158,11,0.05)' }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: '#f59e0b', marginBottom: 6 }}>Nợ trong thời gian ân hạn (Chưa phạt/chưa khóa đơn):</div>
+                      {breakdown.gracePeriodDebtsList.map(d => (
+                        <div key={d.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px dashed rgba(255,255,255,0.05)' }}>
+                          <span>{d.debtCode || `Nợ #${d.id}`} {d.orderCode ? `(Đơn ${d.orderCode})` : ''} - Quá hạn {d.daysPastDue} ngày (Còn {d.remainingGraceDays} ngày ân hạn)</span>
+                          <span style={{ color: '#f59e0b', fontWeight: 600 }}>{fmt(d.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+                <button onClick={closeModal} style={{ ...cancelBtn, maxWidth: 120 }}>Đóng</button>
+              </div>
+            </div>
+          )}
+        </Modal>
+      )}
+
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
@@ -806,8 +1129,8 @@ export default function CreditManagementPage() {
 // ── Shared button styles ──────────────────────────────────────────────────────
 const inputStyle: React.CSSProperties = {
   width: '100%', marginTop: 8, padding: '10px 14px',
-  background: '#0f172a', border: '1px solid #334155',
-  borderRadius: 8, color: '#f1f5f9', fontSize: 14, outline: 'none',
+  background: 'var(--input-bg)', border: '1px solid var(--border)',
+  borderRadius: 8, color: 'var(--text-primary)', fontSize: 14, outline: 'none',
   boxSizing: 'border-box',
 };
 
@@ -817,8 +1140,8 @@ const confirmBtn = (bg: string): React.CSSProperties => ({
 });
 
 const cancelBtn: React.CSSProperties = {
-  flex: 1, background: 'transparent', color: '#94a3b8',
-  border: '1px solid #334155', borderRadius: 8, padding: '10px 0',
+  flex: 1, background: 'transparent', color: 'var(--text-muted)',
+  border: '1px solid var(--border)', borderRadius: 8, padding: '10px 0',
   fontWeight: 600, fontSize: 14, cursor: 'pointer',
 };
 

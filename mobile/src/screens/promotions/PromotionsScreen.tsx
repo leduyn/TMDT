@@ -1,14 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, ActivityIndicator, RefreshControl, Image,
+  View, Text, FlatList, StyleSheet, ActivityIndicator, RefreshControl, TouchableOpacity,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { promotionApi } from '../../api/promotion';
+import { activationIncentiveApi } from '../../api/activationIncentive';
+import { agencyRebateApi } from '../../api/rebate';
 import { useAuth } from '../../context/AuthContext';
 import type { PromotionDTO } from '../../types';
+import type { ActivationIncentiveDTO } from '../../types/activationIncentive';
+import type { RebateParticipantSummaryDTO } from '../../types/rebate';
+import { ActivationIncentiveCard } from '../../components/promotions/ActivationIncentiveCard';
 
-export function PromotionsScreen() {
+export function PromotionsScreen({ navigation }: any) {
   const { agencyId, isStaff, canViewPromotions } = useAuth();
   const [promotions, setPromotions] = useState<PromotionDTO[]>([]);
+  const [activationIncentive, setActivationIncentive] = useState<ActivationIncentiveDTO | null>(null);
+  const [rebates, setRebates] = useState<RebateParticipantSummaryDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -22,8 +30,14 @@ export function PromotionsScreen() {
 
   const loadPromotions = async () => {
     try {
-      const data = await promotionApi.getForAgencyAndPlatform(agencyId ?? undefined);
-      setPromotions(data);
+      const [promoData, incData, rebateData] = await Promise.all([
+        promotionApi.getForAgencyAndPlatform(agencyId ?? undefined).catch(() => []),
+        activationIncentiveApi.getMyIncentive(agencyId ?? undefined).catch(() => null),
+        agencyRebateApi.getMyRebates(agencyId ?? undefined).catch(() => []),
+      ]);
+      setPromotions(promoData || []);
+      setActivationIncentive(incData);
+      setRebates(Array.isArray(rebateData) ? rebateData : []);
     } catch {} finally {
       setLoading(false);
       setRefreshing(false);
@@ -49,13 +63,13 @@ export function PromotionsScreen() {
         {!isActive(item) && <Text style={styles.expiredLabel}>Hết hạn</Text>}
       </View>
       <Text style={styles.name}>{item.name}</Text>
-      {item.description && <Text style={styles.description}>{item.description}</Text>}
-      {item.code && (
+      {Boolean(item.description) ? <Text style={styles.description}>{item.description}</Text> : null}
+      {Boolean(item.code) ? (
         <View style={styles.codeRow}>
           <Text style={styles.codeLabel}>Mã: </Text>
           <Text style={styles.codeValue}>{item.code}</Text>
         </View>
-      )}
+      ) : null}
       {item.minOrderValue != null && item.minOrderValue > 0 && (
         <Text style={styles.minOrder}>Đơn tối thiểu: {(item.minOrderValue ?? 0).toLocaleString('vi-VN')}đ</Text>
       )}
@@ -86,6 +100,38 @@ export function PromotionsScreen() {
         keyExtractor={item => String(item.id)}
         renderItem={renderItem}
         contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <View>
+            {activationIncentive && activationIncentive.hasIncentive ? (
+              <ActivationIncentiveCard
+                incentive={activationIncentive}
+                agencyId={agencyId ?? undefined}
+              />
+            ) : null}
+            <TouchableOpacity
+              style={styles.rebateBanner}
+              activeOpacity={0.8}
+              onPress={() => navigation?.navigate('AgencyRebate')}
+            >
+              <View style={styles.rebateBannerLeft}>
+                <View style={styles.rebateBannerIcon}>
+                  <Ionicons name="trending-up" size={20} color="#fbbf24" />
+                </View>
+                <View style={styles.rebateBannerText}>
+                  <Text style={styles.rebateBannerTitle}>Chiết khấu Doanh số Đại lý</Text>
+                  <Text style={styles.rebateBannerSub}>
+                    {rebates.length > 0
+                      ? `${rebates.length} chương trình • Ước tính ${Math.round(
+                          rebates.reduce((s, r) => s + (r.estimatedRebateAmount || 0), 0)
+                        ).toLocaleString('vi-VN')} đ`
+                      : 'Xem tiến độ mốc thưởng bậc thang & sổ đơn hàng'}
+                  </Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#fbbf24" />
+            </TouchableOpacity>
+          </View>
+        }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadPromotions(); }} />}
         ListEmptyComponent={<Text style={styles.empty}>Không có chương trình khuyến mãi</Text>}
       />
@@ -115,4 +161,42 @@ const styles = StyleSheet.create({
   dateRow: { marginTop: 8 },
   date: { fontSize: 12, color: '#9ca3af' },
   empty: { textAlign: 'center', marginTop: 60, fontSize: 15, color: '#9ca3af' },
+  rebateBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#0f172a',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(245,158,11,0.4)',
+  },
+  rebateBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  rebateBannerIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(245,158,11,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rebateBannerText: {
+    flex: 1,
+  },
+  rebateBannerTitle: {
+    color: '#fef3c7',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  rebateBannerSub: {
+    color: '#94a3b8',
+    fontSize: 12,
+    marginTop: 2,
+  },
 });

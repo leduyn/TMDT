@@ -28,19 +28,16 @@ public class ReviewController {
     // ========== Product Reviews ==========
 
     /**
-     * Khách hàng đánh giá sản phẩm.
+     * Khách hàng / Đại lý / Nhân viên đại lý đánh giá sản phẩm.
      */
-    @PreAuthorize("hasRole('CUSTOMER')")
+    @PreAuthorize("isAuthenticated()")
     @PostMapping("/products/{productId}")
     public ResponseEntity<?> reviewProduct(
             @PathVariable @NonNull Long productId,
             @Valid @RequestBody ReviewRequest request,
             Authentication authentication) {
         try {
-            UserDetailsImpl user = (UserDetailsImpl) authentication.getPrincipal();
-            Long userId = user.getId();
-            if (userId == null) throw new RuntimeException("User ID not found");
-            ReviewDTO dto = reviewService.createProductReview(userId, productId, request);
+            ReviewDTO dto = reviewService.createProductReview(authentication, productId, request);
             return ResponseEntity.ok(dto);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
@@ -48,16 +45,64 @@ public class ReviewController {
     }
 
     /**
-     * Lấy đánh giá sản phẩm (phân trang, lọc số sao).
+     * Cập nhật đánh giá sản phẩm (chính chủ hoặc Admin).
+     */
+    @PreAuthorize("isAuthenticated()")
+    @PutMapping("/{reviewId}")
+    public ResponseEntity<?> updateProductReview(
+            @PathVariable @NonNull Long reviewId,
+            @Valid @RequestBody ReviewRequest request,
+            Authentication authentication) {
+        try {
+            return ResponseEntity.ok(reviewService.updateProductReview(authentication, reviewId, request));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    /**
+     * Xóa đánh giá sản phẩm (chính chủ hoặc Admin).
+     */
+    @PreAuthorize("isAuthenticated()")
+    @DeleteMapping("/{reviewId}")
+    public ResponseEntity<?> deleteProductReview(
+            @PathVariable @NonNull Long reviewId,
+            Authentication authentication) {
+        try {
+            reviewService.deleteProductReview(authentication, reviewId);
+            return ResponseEntity.ok(new MessageResponse("Đã xóa đánh giá"));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        }
+    }
+
+    /**
+     * Lấy đánh giá sản phẩm (phân trang, lọc số sao, có ảnh, đã mua hàng, sắp xếp).
      */
     @GetMapping("/products/{productId}")
     public ResponseEntity<Page<ReviewDTO>> getProductReviews(
             @PathVariable Long productId,
             @RequestParam(required = false) Integer rating,
+            @RequestParam(defaultValue = "false") boolean verifiedOnly,
+            @RequestParam(defaultValue = "false") boolean hasMedia,
+            @RequestParam(defaultValue = "newest") String sortBy,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @RequestParam(defaultValue = "10") int size,
+            Authentication authentication) {
         return ResponseEntity.ok(
-                reviewService.getProductReviews(productId, rating, PageRequest.of(page, size)));
+                reviewService.getProductReviews(
+                        productId, rating, verifiedOnly, hasMedia, sortBy,
+                        PageRequest.of(page, size), authentication));
+    }
+
+    /**
+     * Thống kê tổng quan đánh giá + đánh giá của user hiện tại.
+     */
+    @GetMapping("/products/{productId}/summary")
+    public ResponseEntity<?> getProductReviewSummary(
+            @PathVariable Long productId,
+            Authentication authentication) {
+        return ResponseEntity.ok(reviewService.getProductReviewSummary(productId, authentication));
     }
 
     /**

@@ -1,5 +1,6 @@
 import { fetchJSON } from './client';
 import type {
+  TransporterDTO,
   TransporterRecommendationDTO,
   TransporterSearchResultDTO,
   PickupConfigDTO,
@@ -10,6 +11,10 @@ import type {
 } from '../types';
 
 export const transporterApi = {
+  getAll: (search?: string) => {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : '';
+    return fetchJSON<TransporterDTO[]>(`/api/transporters${qs}`);
+  },
   getRecommendations: (customerId: number) =>
     fetchJSON<TransporterRecommendationDTO[]>(
       `/api/orders/transporter-recommendations?customerId=${customerId}`
@@ -42,8 +47,4 @@ export const transporterApi = {
     }),
 };
 
-export const addressApi = {
-  getCurrentProvinces: () => fetchJSON<CurrentRegionDTO[]>('/api/address/current/provinces'),
-  getCurrentWards: (provinceCode: number) =>
-    fetchJSON<CurrentRegionDTO[]>(`/api/address/current/wards?provinceCode=${provinceCode}`),
-};
+export { addressApi } from './address';

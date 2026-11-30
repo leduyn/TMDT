@@ -34,6 +34,14 @@ public class AgentCredit {
     @Column(name = "vtc_hold", nullable = false)
     private Double vtcHold = 0.0;
 
+    /** Tiền bảo lãnh hiện có (Số dư TBL) */
+    @Column(name = "guarantee_balance", nullable = false)
+    private Double guaranteeBalance = 0.0;
+
+    /** Tổng khoản Người mua nợ Khách hàng do cấn trừ TBL */
+    @Column(name = "total_buyer_debt", nullable = false)
+    private Double totalBuyerDebt = 0.0;
+
     /** Kỳ hạn nợ (số ngày được phép trả sau khi đơn hàng tạo) */
     @Column(name = "debt_term_days", nullable = false)
     private Integer debtTermDays = 30;
@@ -60,6 +68,10 @@ public class AgentCredit {
     public void setVtcAvailable(Double vtcAvailable) { this.vtcAvailable = vtcAvailable; }
     public Double getVtcHold() { return vtcHold; }
     public void setVtcHold(Double vtcHold) { this.vtcHold = vtcHold; }
+    public Double getGuaranteeBalance() { return guaranteeBalance; }
+    public void setGuaranteeBalance(Double guaranteeBalance) { this.guaranteeBalance = guaranteeBalance; }
+    public Double getTotalBuyerDebt() { return totalBuyerDebt; }
+    public void setTotalBuyerDebt(Double totalBuyerDebt) { this.totalBuyerDebt = totalBuyerDebt; }
     public Integer getDebtTermDays() { return debtTermDays; }
     public void setDebtTermDays(Integer debtTermDays) { this.debtTermDays = debtTermDays; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

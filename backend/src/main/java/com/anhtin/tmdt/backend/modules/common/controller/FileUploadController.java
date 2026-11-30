@@ -32,6 +32,17 @@ public class FileUploadController {
         }
     }
 
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/media")
+    public ResponseEntity<?> uploadMedia(@RequestParam("file") MultipartFile file) {
+        try {
+            FileStorageService.StoredMediaResult result = fileStorageService.storeMediaFile(file, "banners");
+            return ResponseEntity.ok(Map.of("url", result.url(), "mediaType", result.mediaType()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
     @PreAuthorize("hasRole('ADMIN') or hasRole('COMPANY')")
     @PostMapping("/brand-logo")
     public ResponseEntity<?> uploadBrandLogo(@RequestParam("file") MultipartFile file) {

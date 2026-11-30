@@ -540,7 +540,7 @@ export default function PriceUpdateVouchersPage() {
       {bulkOpen && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)' }}
           onClick={() => setBulkOpen(false)}>
-          <div style={{ background: '#0f172a', borderRadius: 20, border: '1px solid var(--border)', width: 760, maxHeight: '88vh', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px -12px rgba(0,0,0,0.7)' }}
+          <div style={{ background: 'var(--bg-card)', borderRadius: 20, border: '1px solid var(--border)', width: 760, maxHeight: '88vh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--card-shadow)' }}
             onClick={e => e.stopPropagation()}>
 
             {/* Header */}
@@ -660,7 +660,7 @@ export default function PriceUpdateVouchersPage() {
       {csvOpen && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)' }}
           onClick={() => { setCsvOpen(false); setCsvResult(null); }}>
-          <div style={{ background: '#0f172a', borderRadius: 20, border: '1px solid var(--border)', width: 620, maxHeight: '86vh', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px -12px rgba(0,0,0,0.7)' }}
+          <div style={{ background: 'var(--bg-card)', borderRadius: 20, border: '1px solid var(--border)', width: 620, maxHeight: '86vh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--card-shadow)' }}
             onClick={e => e.stopPropagation()}>
 
             {/* Header */}

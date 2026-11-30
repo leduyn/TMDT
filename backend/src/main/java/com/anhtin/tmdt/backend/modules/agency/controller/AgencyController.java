@@ -151,13 +151,65 @@ public class AgencyController {
 
     @PostMapping("/me/request-upgrade")
     @PreAuthorize("hasRole('AGENCY')")
-    public ResponseEntity<?> requestUpgrade() {
+    public ResponseEntity<?> requestUpgrade(@RequestBody(required = false) UpgradeRequest request) {
         try {
             org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
                     .getContext().getAuthentication();
+            if (AgencyAccessUtils.isStaff(auth)) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "Chỉ chủ tài khoản đại lý mới có quyền gửi yêu cầu chuyển đổi loại tài khoản"));
+            }
             Long agencyId = AgencyAccessUtils.resolveAgencyId(auth);
-            agencyService.requestUpgrade(agencyId);
-            return ResponseEntity.ok(Map.of("message", "Yêu cầu nâng cấp đã được gửi"));
+            UpgradeRequest effectiveReq = request != null ? request : new UpgradeRequest();
+            if (effectiveReq.getTargetType() == null || effectiveReq.getTargetType().isBlank()) {
+                effectiveReq.setTargetType("WHOLESALE");
+            }
+            if (request == null) {
+                effectiveReq.setAgreedToTerms(true);
+            }
+            String requesterName = auth != null ? auth.getName() : null;
+            AgencyTypeChangeHistoryDTO dto = agencyService.requestTypeChange(agencyId, requesterName, effectiveReq);
+            return ResponseEntity.ok(Map.of("message", "Yêu cầu nâng cấp đã được gửi", "request", dto));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/me/type-change-request")
+    @PreAuthorize("hasRole('AGENCY')")
+    public ResponseEntity<?> requestTypeChange(@RequestBody UpgradeRequest request) {
+        try {
+            org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
+                    .getContext().getAuthentication();
+            if (AgencyAccessUtils.isStaff(auth)) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "Chỉ chủ tài khoản đại lý mới có quyền gửi yêu cầu chuyển đổi loại tài khoản"));
+            }
+            Long agencyId = AgencyAccessUtils.resolveAgencyId(auth);
+            String requesterName = auth != null ? auth.getName() : null;
+            AgencyTypeChangeHistoryDTO dto = agencyService.requestTypeChange(agencyId, requesterName, request);
+            String msg = "RETAIL".equalsIgnoreCase(dto.getNewType())
+                    ? "Yêu cầu chuyển về Khách lẻ đã được gửi. Vui lòng chờ Công ty xét duyệt."
+                    : "Yêu cầu nâng cấp lên Khách sỉ đã được gửi. Vui lòng chờ Công ty xét duyệt.";
+            return ResponseEntity.ok(Map.of("message", msg, "request", dto));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/me/type-change-request/{historyId}")
+    @PreAuthorize("hasRole('AGENCY')")
+    public ResponseEntity<?> cancelTypeChangeRequest(@PathVariable Long historyId) {
+        try {
+            org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
+                    .getContext().getAuthentication();
+            if (AgencyAccessUtils.isStaff(auth)) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "Chỉ chủ tài khoản đại lý mới có quyền hủy yêu cầu chuyển đổi"));
+            }
+            Long agencyId = AgencyAccessUtils.resolveAgencyId(auth);
+            agencyService.cancelTypeChangeRequest(agencyId, historyId);
+            return ResponseEntity.ok(Map.of("message", "Đã hủy yêu cầu chuyển đổi loại tài khoản"));
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
@@ -169,20 +221,7 @@ public class AgencyController {
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
                 .getContext().getAuthentication();
         Long agencyId = AgencyAccessUtils.resolveAgencyId(auth);
-        List<AgencyTypeChangeHistoryDTO> history = agencyService.getTypeHistory(agencyId);
-        Map<String, Object> result = new java.util.HashMap<>();
-        AgencyDTO agencyDetail = agencyService.getAgencyById(agencyId);
-        result.put("type", agencyDetail.getType());
-        result.put("history", history);
-        if (!history.isEmpty()) {
-            String lastStatus = history.get(0).getReason();
-            result.put("upgradeStatus", "PENDING".equals(lastStatus) ? "PENDING"
-                    : "APPROVED".equals(lastStatus) || (history.size() > 1 && "APPROVED".equals(history.get(0).getReason())) ? "APPROVED"
-                    : "REJECTED");
-        } else {
-            result.put("upgradeStatus", "NONE");
-        }
-        return ResponseEntity.ok(result);
+        return ResponseEntity.ok(agencyService.getTypeSwitchStatus(agencyId));
     }
 
     @GetMapping("/me/type-history")

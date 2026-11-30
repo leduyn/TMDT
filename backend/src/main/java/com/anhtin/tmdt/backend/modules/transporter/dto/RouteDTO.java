@@ -39,6 +39,24 @@ public class RouteDTO {
         this.active = r.getActive();
     }
 
+    public RouteDTO(com.anhtin.tmdt.backend.modules.transporter.entity.TransporterRoute r) {
+        this.id = r.getId();
+        this.transporterId = r.getTransporter() != null ? r.getTransporter().getId() : null;
+        this.routeName = r.getRouteName();
+        this.originAddressId = r.getOriginAddressId();
+        this.originProvinceCode = r.getOriginProvinceCode();
+        this.originProvinceName = r.getOriginProvinceName();
+        this.originWardCode = r.getOriginWardCode();
+        this.originWardName = r.getOriginWardName();
+        this.destAddressId = r.getDestAddressId();
+        this.destProvinceCode = r.getDestProvinceCode();
+        this.destProvinceName = r.getDestProvinceName();
+        this.destWardCode = r.getDestWardCode();
+        this.destWardName = r.getDestWardName();
+        this.deliveryDays = r.getDeliveryDays();
+        this.active = r.getActive();
+    }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 

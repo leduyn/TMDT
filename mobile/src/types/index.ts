@@ -39,6 +39,20 @@ export interface AgencyRegisterRequest {
   oldAddressDetail?: string;
 }
 
+export interface TaxLookupResponse {
+  taxCode: string;
+  companyName: string;
+  shortName?: string;
+  address: string;
+  provinceName?: string;
+  districtName?: string;
+  wardName?: string;
+  addressDetail?: string;
+  status?: string;
+  valid: boolean;
+  message?: string;
+}
+
 export interface JwtResponse {
   token: string;
   id: number;
@@ -141,6 +155,10 @@ export interface ProductDTO {
   feature1?: string;
   feature2?: string;
   tierPrices?: ProductTierPriceDTO[];
+  averageRating?: number;
+  reviewCount?: number;
+  favoriteCount?: number;
+  favorited?: boolean;
 }
 
 export interface ProductTierPriceDTO {
@@ -168,7 +186,9 @@ export interface AttributeDTO {
 
 export interface OrderDTO {
   id: number;
+  orderCode?: string;
   customerId: number;
+  customerCode?: string;
   customerName: string;
   agencyId?: number;
   agencyName?: string;
@@ -190,12 +210,66 @@ export interface OrderDTO {
   invoiceName?: string;
   invoiceTaxCode?: string;
   invoiceAddress?: string;
+  invoiceEmail?: string;
   desiredDeliveryDate?: string;
   debtTermDays?: number;
   transporter?: OrderTransporterDTO;
+
+  // V10 Fields
+  blockingReasons?: string;
+  primaryCase?: string;
+  overdueAmountSnapshot?: number;
+  overLimitAmountSnapshot?: number;
+  debtTermDaysSnapshot?: number;
+  isShippingFeeSupported?: boolean;
+  shippingFee?: number;
+  shippingRefundAmount?: number;
+  shippingRefundPolicyId?: number;
+  shippingRefundNote?: string;
+  autoCancelAt?: string;
+  appCancellableUntil?: string;
+
+  buyerName?: string;
+  buyerTaxCode?: string;
+  buyerAddress?: string;
+  buyerEmail?: string;
+
+  deliveryAddressName?: string;
+  deliveryContactName?: string;
+  deliveryPhone?: string;
+  deliveryType?: string;
+  deliveryNote?: string;
+  internalNote?: string;
+  appNote?: string;
+  cancelReason?: string;
+
+  currentAvailableLimit?: number;
+  currentOverLimitAmount?: number;
+  paymentNotified?: boolean;
+  paymentNotifiedAmount?: number;
+  paymentNotifiedAt?: string;
+  paymentNoticeNote?: string;
+  customerStatus?: string;
+  warehouseId?: number;
+  warehouseName?: string;
 }
 
-export type OrderStatus = 'NEW' | 'PENDING' | 'PROCESSING' | 'SHIPPING' | 'COMPLETED' | 'CANCELLED' | 'PENDING_PAYMENT' | 'RETURNED';
+export type OrderStatus =
+  | 'DRAFT'
+  | 'PENDING_APPROVAL'
+  | 'PENDING_CONFIRMATION'
+  | 'CONFIRMED'
+  | 'PACKING'
+  | 'DELIVERING'
+  | 'DELIVERED'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'NEW'
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SHIPPING'
+  | 'PENDING_PAYMENT'
+  | 'RETURNED';
 
 export interface OrderItemDTO {
   id: number;
@@ -221,12 +295,19 @@ export interface OrderRequest {
   invoiceName?: string;
   invoiceTaxCode?: string;
   invoiceAddress?: string;
+  invoiceEmail?: string;
+  buyerEmail?: string;
   desiredDeliveryDate?: string;
   debtTermDays?: number;
   transporterId?: number;
   transporterRouteId?: number;
   vehicleId?: number;
   driverId?: number;
+  deliveryContactName?: string;
+  deliveryPhone?: string;
+  deliveryNote?: string;
+  deliveryType?: 'TRANSPORTER' | 'STANDARD' | string;
+  deliveryAddressName?: string;
 }
 
 export interface PromotionDTO {
@@ -259,10 +340,15 @@ export interface AgencyDebtDTO {
   debtTermDays?: number;
   value: number;
   paidValue: number;
+  guaranteeOffsetValue?: number;
+  guaranteeRestoredValue?: number;
+  buyerDebtToCustomer?: number;
+  agencyTypeSnapshot?: string;
   paymentDate?: string;
   recordingDate?: string;
   dueDate?: string;
   remainingToCollect: number;
+  status?: string;
   aCoin?: number;
 }
 
@@ -293,6 +379,8 @@ export interface CreditDetailResponse {
   vtcAvailable: number;
   vtcHold: number;
   hmkd: number;
+  pendingOrdersAmount?: number;
+  totalDepositedAmount?: number;
   debtTermDays: number;
   updatedAt?: string;
   overdueDebts: OverdueDebtInfo[];
@@ -324,6 +412,8 @@ export interface LedgerEntry {
 export interface CustomerDebtInfo {
   customerId: number;
   customerName: string;
+  customerCode?: string;
+  customerPhone?: string;
   totalDebt: number;
 }
 
@@ -339,7 +429,22 @@ export interface CartItem {
   product: ProductDTO;
   quantity: number;
   selectedTier?: ProductTierPriceDTO;
+  selected?: boolean; // Trạng thái checkbox chọn để thanh toán
+  addedAt: number;    // Timestamp thời điểm thêm vào giỏ hàng
 }
+
+export interface BuyerCart {
+  buyerId: number | null;     // null hoặc 0 đại diện cho Khách lẻ / Đơn tự mua của Đại lý
+  buyerName: string;          // Tên hiển thị người mua
+  buyerCode?: string;         // Mã người mua
+  buyerTaxCode?: string;      // Mã số thuế
+  buyerPhone?: string;        // Số điện thoại
+  buyerAddress?: string;      // Địa chỉ giao hàng
+  items: CartItem[];          // Danh sách sản phẩm trong giỏ của người mua này
+  updatedAt: number;          // Timestamp cập nhật gần nhất
+}
+
+export type CartsByBuyerMap = Record<string, BuyerCart>;
 
 export interface SurveyOption {
   id?: number;
@@ -364,8 +469,11 @@ export interface CustomerDTO {
   id: number;
   agencyId?: number;
   userId?: number;
+  customerCode?: string;
+  code?: string;
   organizationName?: string;
   taxCode?: string;
+  email?: string;
   shippingAddress?: string;
   billingAddress?: string;
   receiverName?: string;
@@ -535,4 +643,55 @@ export interface CurrentRegionDTO {
   codename?: string;
   divisionType?: string;
   nameSearch?: string;
+}
+
+export type ReviewStatus = 'VISIBLE' | 'HIDDEN';
+
+export interface ReviewDTO {
+  id: number;
+  productId?: number;
+  productName?: string;
+  productImageUrl?: string;
+  customerId?: number;
+  customerName?: string;
+  reviewerType?: string;
+  reviewerId?: number;
+  agencyId?: number;
+  agencyName?: string;
+  orderId?: number;
+  rating: number;
+  comment: string;
+  mediaUrls?: string[];
+  verifiedPurchase?: boolean;
+  status?: ReviewStatus;
+  adminReply?: string;
+  repliedAt?: string;
+  repliedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  mine?: boolean;
+}
+
+export interface ReviewStarBreakdownDTO {
+  star: number;
+  count: number;
+  percent: number;
+}
+
+export interface ProductReviewSummaryDTO {
+  productId: number;
+  averageRating: number;
+  totalReviews: number;
+  verifiedCount: number;
+  withMediaCount: number;
+  breakdown: ReviewStarBreakdownDTO[];
+  myReview?: ReviewDTO | null;
+  canReview: boolean;
+  hasVerifiedPurchase: boolean;
+}
+
+export interface FavoriteToggleResponse {
+  productId: number;
+  favorited: boolean;
+  favoriteCount: number;
 }

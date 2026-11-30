@@ -2,8 +2,9 @@ package com.anhtin.tmdt.backend.modules.loyalty.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import com.anhtin.tmdt.backend.modules.agency.entity.Agency;
 import com.anhtin.tmdt.backend.modules.order.entity.Order;
-import com.anhtin.tmdt.backend.modules.user.entity.User;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
  * Lịch sử giao dịch điểm tích lũy (Loyalty Points).
@@ -11,6 +12,7 @@ import com.anhtin.tmdt.backend.modules.user.entity.User;
  */
 @Entity
 @Table(name = "point_transactions")
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class PointTransaction {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -18,7 +20,7 @@ public class PointTransaction {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "customer_id", nullable = false)
-    private User customer;
+    private Agency agency;
 
     // Số điểm (dương = tích, âm = trừ)
     private Integer points;
@@ -42,8 +44,10 @@ public class PointTransaction {
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
-    public User getCustomer() { return customer; }
-    public void setCustomer(User customer) { this.customer = customer; }
+    public Agency getAgency() { return agency; }
+    public void setAgency(Agency agency) { this.agency = agency; }
+    public Agency getCustomer() { return agency; }
+    public void setCustomer(Agency agency) { this.agency = agency; }
 
     public Integer getPoints() { return points; }
     public void setPoints(Integer points) { this.points = points; }

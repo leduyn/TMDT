@@ -14,4 +14,5 @@ public interface TransporterRepository extends JpaRepository<Transporter, Long> 
     boolean existsByCode(String code);
     List<Transporter> findByStatus(TransporterStatus status);
     List<Transporter> findByNameContainingIgnoreCaseOrCodeContainingIgnoreCase(String name, String code);
+    List<Transporter> findByNameContainingIgnoreCaseOrCodeContainingIgnoreCaseOrPhoneContainingIgnoreCase(String name, String code, String phone);
 }

@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import React, { useState } from 'react';
+import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 
@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { Colors } from '../theme';
 import { GuideOverlay } from '../guide/GuideOverlay';
 import { CustomTabBar2 } from '../components/CustomTabBar2';
+import { BannerHost } from '../components/BannerHost';
 
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
@@ -17,6 +18,7 @@ import { OpenCategoriesScreen } from '../screens/products/OpenCategoriesScreen';
 import { CategoryProductsScreen } from '../screens/products/CategoryProductsScreen';
 import { ProductListScreen } from '../screens/products/ProductListScreen';
 import { ProductDetailScreen } from '../screens/products/ProductDetailScreen';
+import { FavoriteProductsScreen } from '../screens/products/FavoriteProductsScreen';
 import { CartScreen } from '../screens/cart/CartScreen';
 import { CheckoutScreen } from '../screens/cart/CheckoutScreen';
 import { DebtScreen } from '../screens/debt/DebtScreen';
@@ -24,15 +26,21 @@ import { PromotionsScreen } from '../screens/promotions/PromotionsScreen';
 import { NotificationsScreen } from '../screens/notifications/NotificationsScreen';
 import { ProfileScreen } from '../screens/profile/ProfileScreen';
 import { OrderDetailScreen } from '../screens/orders/OrderDetailScreen';
+import { OrderTrackingScreen } from '../screens/orders/OrderTrackingScreen';
 import { StaffManagementScreen } from '../screens/agency/StaffManagementScreen';
+import { AccountTypeSwitchScreen } from '../screens/agency/AccountTypeSwitchScreen';
+import { LoyaltyScreen } from '../screens/loyalty/LoyaltyScreen';
+import { AgencyRebateScreen } from '../screens/rebate/AgencyRebateScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
+const renderCustomTabBar = (props: any) => <CustomTabBar2 {...props} />;
+
 function HomeTabs() {
   return (
     <Tab.Navigator
-      tabBar={(props) => <CustomTabBar2 {...props} />}
+      tabBar={renderCustomTabBar}
       screenOptions={{
         headerShown: false,
       }}
@@ -47,13 +55,38 @@ function HomeTabs() {
 }
 
 export function AppNavigator() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, agencyType } = useAuth();
+  const isRetail = agencyType === 'RETAIL';
+  const navigationRef = useNavigationContainerRef<Record<string, object | undefined>>();
+  const [currentRoute, setCurrentRoute] = useState<{
+    name: string | null;
+    params?: Record<string, any>;
+  }>({ name: null });
+
+  const syncCurrentRoute = () => {
+    const route = navigationRef.getCurrentRoute();
+    if (route?.name) {
+      setCurrentRoute({
+        name: route.name,
+        params: route.params as Record<string, any> | undefined,
+      });
+    }
+  };
 
   if (isLoading) return null;
 
   return (
-    <NavigationContainer>
+    <NavigationContainer
+      ref={navigationRef}
+      onReady={syncCurrentRoute}
+      onStateChange={syncCurrentRoute}
+    >
       <GuideOverlay />
+      <BannerHost
+        navigationRef={navigationRef}
+        currentRouteName={currentRoute.name}
+        currentRouteParams={currentRoute.params}
+      />
       <Stack.Navigator
         key={isAuthenticated ? 'auth' : 'guest'}
         screenOptions={{
@@ -69,7 +102,9 @@ export function AppNavigator() {
           </>
         ) : (
           <>
-            <Stack.Screen name="Welcome" component={WelcomeScreen} options={{ headerShown: false }} />
+            {!isRetail && (
+              <Stack.Screen name="Welcome" component={WelcomeScreen} options={{ headerShown: false }} />
+            )}
             <Stack.Screen name="MainTabs" component={HomeTabs} options={{ headerShown: false, title: '' }} />
             <Stack.Screen
               name="CategoryList"
@@ -97,6 +132,11 @@ export function AppNavigator() {
               options={{ title: 'Chi tiết sản phẩm' }}
             />
             <Stack.Screen
+              name="FavoriteProducts"
+              component={FavoriteProductsScreen}
+              options={{ title: 'Sản phẩm yêu thích' }}
+            />
+            <Stack.Screen
               name="Promotions"
               component={PromotionsScreen}
               options={{ title: 'Khuyến mãi' }}
@@ -117,9 +157,29 @@ export function AppNavigator() {
               options={{ title: 'Chi tiết đơn hàng' }}
             />
             <Stack.Screen
+              name="OrderTracking"
+              component={OrderTrackingScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
               name="StaffManagement"
               component={StaffManagementScreen}
               options={{ title: 'Quản lý nhân viên' }}
+            />
+            <Stack.Screen
+              name="AccountTypeSwitch"
+              component={AccountTypeSwitchScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="Loyalty"
+              component={LoyaltyScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="AgencyRebate"
+              component={AgencyRebateScreen}
+              options={{ headerShown: false }}
             />
           </>
         )}

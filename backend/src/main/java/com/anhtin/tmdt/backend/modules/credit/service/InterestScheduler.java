@@ -22,24 +22,29 @@ public class InterestScheduler {
     private final OverdueDebtRepository overdueDebtRepository;
     private final CreditLedgerRepository creditLedgerRepository;
     private final AgencyDebtService agencyDebtService;
+    private final CreditPolicyService creditPolicyService;
 
-    public InterestScheduler(OverdueDebtRepository overdueDebtRepository, CreditLedgerRepository creditLedgerRepository, AgencyDebtService agencyDebtService) {
+    public InterestScheduler(
+            OverdueDebtRepository overdueDebtRepository,
+            CreditLedgerRepository creditLedgerRepository,
+            AgencyDebtService agencyDebtService,
+            CreditPolicyService creditPolicyService
+    ) {
         this.overdueDebtRepository = overdueDebtRepository;
         this.creditLedgerRepository = creditLedgerRepository;
         this.agencyDebtService = agencyDebtService;
+        this.creditPolicyService = creditPolicyService;
     }
-
-    @Value("${app.credit.overdue-interest-rate:0.0004}")
-    private double dailyInterestRate;
 
     @Scheduled(cron = "0 0 0 * * *") // Runs every day at midnight
     @Transactional
     public void calculateDailyInterest() {
         log.info("Starting daily overdue interest calculation...");
         List<OverdueDebt> activeDebts = overdueDebtRepository.findByStatus(OverdueDebt.OverdueStatus.ACTIVE);
+        double rate = creditPolicyService.getEffectivePolicy().getDailyOverdueInterestRate();
 
         for (OverdueDebt debt : activeDebts) {
-            double dailyInterest = debt.getPrincipalAmount() * dailyInterestRate;
+            double dailyInterest = debt.getPrincipalAmount() * rate;
             debt.setInterestAccrued(debt.getInterestAccrued() + dailyInterest);
             debt.setLastCalculatedAt(LocalDateTime.now());
             overdueDebtRepository.save(debt);
