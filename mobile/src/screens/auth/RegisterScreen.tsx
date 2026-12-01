@@ -7,14 +7,21 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerApi, taxApi } from '../../api/auth';
 import { addressApi } from '../../api/address';
+import { formatDisplayHost } from '../../api/client';
+import { useApiConfig } from '../../context/ApiConfigContext';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing } from '../../theme';
 import { CategoryItem } from '../../components/CategoryItem';
 import { SurveyModal } from '../../components/SurveyModal';
+import { ServerConfigModal } from '../../components/ServerConfigModal';
 import type { CategoryDTO, SurveyQuestion, CurrentRegionDTO } from '../../types';
 
 type Step = 'form' | 'categories' | 'submitting';
 
 export function RegisterScreen({ navigation }: any) {
+  const { apiBase } = useApiConfig();
+  const [serverModalVisible, setServerModalVisible] = useState(false);
+  const prevApiBaseRef = useRef(apiBase);
+
   const [form, setForm] = useState({
     customerCode: '', companyName: '', email: '', phone: '',
     representativeName: '', taxCode: '', billingAddress: '',
@@ -166,6 +173,23 @@ export function RegisterScreen({ navigation }: any) {
       }).catch(() => {});
     }
   }, [step]);
+
+  useEffect(() => {
+    if (prevApiBaseRef.current !== apiBase) {
+      prevApiBaseRef.current = apiBase;
+      wardCacheRef.current.clear();
+      setCategories([]);
+      setSelectedCategoryIds([]);
+      setProvinces([]);
+      setWards([]);
+      setSelectedProvince(null);
+      setSelectedWard(null);
+      fetchCategories();
+      addressApi.getCurrentProvinces().then(data => {
+        if (data) setProvinces(data);
+      }).catch(() => {});
+    }
+  }, [apiBase]);
 
   const fetchCategories = async () => {
     setInitLoading(true);
@@ -372,6 +396,20 @@ export function RegisterScreen({ navigation }: any) {
 
   const renderForm = () => (
     <>
+      <TouchableOpacity
+        style={styles.serverBanner}
+        onPress={() => setServerModalVisible(true)}
+        activeOpacity={0.8}
+      >
+        <Ionicons name="server-outline" size={16} color={Colors.primary} />
+        <Text style={styles.serverBannerText} numberOfLines={1}>
+          Máy chủ: {formatDisplayHost(apiBase)}
+        </Text>
+        <View style={styles.serverBannerAction}>
+          <Text style={styles.serverBannerActionText}>Đổi</Text>
+        </View>
+      </TouchableOpacity>
+
       <Text style={styles.title}>Đăng ký đại lý</Text>
 
       <Text style={styles.label}>Mã khách hàng *</Text>
@@ -674,6 +712,11 @@ export function RegisterScreen({ navigation }: any) {
           </View>
         )}
       </ScrollView>
+
+      <ServerConfigModal
+        visible={serverModalVisible}
+        onClose={() => setServerModalVisible(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -681,6 +724,36 @@ export function RegisterScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
   scroll: { padding: 32, paddingTop: 60 },
+  serverBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.primarySoft,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    marginBottom: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  serverBannerText: {
+    flex: 1,
+    fontSize: FontSize.sm,
+    color: Colors.primary,
+    fontWeight: FontWeight.semibold,
+  },
+  serverBannerAction: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.xs,
+  },
+  serverBannerActionText: {
+    color: Colors.white,
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.bold,
+  },
   title: { fontSize: 24, fontWeight: '700', color: '#1f2937', marginBottom: 24, textAlign: 'center' },
   subtitle: { fontSize: 14, color: '#6b7280', textAlign: 'center', marginTop: -16, marginBottom: 8 },
   label: { fontSize: 14, fontWeight: '600', color: '#374151', marginBottom: 6, marginTop: 12 },

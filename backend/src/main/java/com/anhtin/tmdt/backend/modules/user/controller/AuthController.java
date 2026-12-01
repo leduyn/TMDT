@@ -56,6 +56,9 @@ public class AuthController {
     @Autowired
     AgencyStaffRepository agencyStaffRepository;
 
+    @Autowired
+    com.anhtin.tmdt.backend.modules.notification.service.NotificationService notificationService;
+
     @PostMapping("/signin")
     public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest) {
 
@@ -215,6 +218,19 @@ public class AuthController {
         agency.setType(AgencyType.RETAIL);
         agency.setActive(false);
         agencyRepository.save(agency);
+
+        notificationService.publish(
+                com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                        agency.getId(),
+                        com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.REGISTRATION,
+                        "AGENCY_REGISTERED",
+                        "Đăng ký đại lý thành công",
+                        "Hồ sơ đại lý " + agency.getName() + " đã được tiếp nhận và đang chờ quản trị viên phê duyệt.",
+                        "AGENCY",
+                        agency.getId(),
+                        "Profile"
+                )
+        );
 
         AgencyUserDetails agencyDetails = AgencyUserDetails.build(agency);
         String jwt = jwtUtils.generateJwtTokenFromAgency(agencyDetails);

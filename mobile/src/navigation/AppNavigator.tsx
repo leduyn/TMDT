@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
 import { Colors } from '../theme';
 import { GuideOverlay } from '../guide/GuideOverlay';
 import { CustomTabBar2 } from '../components/CustomTabBar2';
 import { BannerHost } from '../components/BannerHost';
+import { NotificationToast } from '../components/NotificationToast';
+import { navigateFromNotification } from './notificationNavigation';
 
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
@@ -24,6 +27,7 @@ import { CheckoutScreen } from '../screens/cart/CheckoutScreen';
 import { DebtScreen } from '../screens/debt/DebtScreen';
 import { PromotionsScreen } from '../screens/promotions/PromotionsScreen';
 import { NotificationsScreen } from '../screens/notifications/NotificationsScreen';
+import { NotificationDetailScreen } from '../screens/notifications/NotificationDetailScreen';
 import { ProfileScreen } from '../screens/profile/ProfileScreen';
 import { OrderDetailScreen } from '../screens/orders/OrderDetailScreen';
 import { OrderTrackingScreen } from '../screens/orders/OrderTrackingScreen';
@@ -56,8 +60,26 @@ function HomeTabs() {
 
 export function AppNavigator() {
   const { isAuthenticated, isLoading, agencyType } = useAuth();
+  const { registerPushTapHandler } = useNotifications();
   const isRetail = agencyType === 'RETAIL';
   const navigationRef = useNavigationContainerRef<Record<string, object | undefined>>();
+
+  useEffect(() => {
+    return registerPushTapHandler((data) => {
+      if (navigationRef.isReady()) {
+        navigateFromNotification(
+          (screen, params) => (navigationRef as any).navigate(screen, params),
+          {
+            id: data.notificationId ? Number(data.notificationId) : undefined,
+            hasRichContent: Boolean(data.hasRichContent),
+            referenceType: data.referenceType,
+            referenceId: data.referenceId ? Number(data.referenceId) : undefined,
+            deepLinkScreen: data.deepLinkScreen,
+          },
+        );
+      }
+    });
+  }, [registerPushTapHandler, navigationRef]);
   const [currentRoute, setCurrentRoute] = useState<{
     name: string | null;
     params?: Record<string, any>;
@@ -82,6 +104,7 @@ export function AppNavigator() {
       onStateChange={syncCurrentRoute}
     >
       <GuideOverlay />
+      <NotificationToast navigationRef={navigationRef} />
       <BannerHost
         navigationRef={navigationRef}
         currentRouteName={currentRoute.name}
@@ -145,6 +168,11 @@ export function AppNavigator() {
               name="Notifications"
               component={NotificationsScreen}
               options={{ title: 'Thông báo' }}
+            />
+            <Stack.Screen
+              name="NotificationDetail"
+              component={NotificationDetailScreen}
+              options={{ title: 'Chi tiết thông báo' }}
             />
             <Stack.Screen
               name="Checkout"

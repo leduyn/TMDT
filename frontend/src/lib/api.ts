@@ -22,3 +22,4 @@ export * from '../modules/transporter/transporterApi';
 export * from '../modules/banner/bannerApi';
 export * from '../modules/inventory/inventoryApi';
 export * from '../modules/visibility/visibilityApi';
+export * from '../modules/notification/notificationApi';

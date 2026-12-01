@@ -78,6 +78,9 @@ public class AgencyService {
     @Autowired
     private AgencyRebateParticipantRepository rebateParticipantRepository;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.notification.service.NotificationService notificationService;
+
 
     private java.util.concurrent.atomic.AtomicLong contractSeq = new java.util.concurrent.atomic.AtomicLong(0);
 
@@ -151,6 +154,18 @@ public class AgencyService {
 
         Agency savedAgency = agencyRepository.save(agency);
         creditService.initializeCredit(savedAgency);
+        notificationService.publish(
+                com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                        savedAgency.getId(),
+                        com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.REGISTRATION,
+                        "AGENCY_REGISTERED",
+                        "Đăng ký đại lý thành công",
+                        "Hồ sơ đại lý " + savedAgency.getName() + " đã được tiếp nhận và đang chờ quản trị viên phê duyệt.",
+                        "AGENCY",
+                        savedAgency.getId(),
+                        "Profile"
+                )
+        );
         return new AgencyDTO(savedAgency);
     }
 
@@ -254,6 +269,34 @@ public class AgencyService {
         }
 
         autoCreateCustomer(savedAgency);
+        if (agencyType == AgencyType.RETAIL) {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            savedAgency.getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.REGISTRATION,
+                            "AGENCY_APPROVED",
+                            "Tài khoản đại lý đã được duyệt",
+                            "Chúc mừng " + savedAgency.getName() + "! Tài khoản của bạn đã được kích hoạt thành công. Bạn có thể bắt đầu đặt hàng ngay.",
+                            "AGENCY",
+                            savedAgency.getId(),
+                            "Home"
+                    )
+            );
+        } else {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            savedAgency.getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.REGISTRATION,
+                            "AGENCY_PENDING_DEPOSIT",
+                            "Yêu cầu hoàn tất tiền bảo lãnh",
+                            String.format("Hồ sơ đại lý sỉ %s đã qua thẩm định. Vui lòng hoàn tất tiền bảo lãnh %,.0fđ để kích hoạt đầy đủ quyền đặt hàng sỉ.",
+                                    savedAgency.getName(), savedAgency.getHmnAmount() != null ? savedAgency.getHmnAmount() : 0.0),
+                            "AGENCY",
+                            savedAgency.getId(),
+                            "Debt"
+                    )
+            );
+        }
         return new AgencyDTO(savedAgency);
     }
 
@@ -397,7 +440,35 @@ public class AgencyService {
                 throw new RuntimeException("Hành động không hợp lệ: " + action);
         }
 
-        return new AgencyDTO(agencyRepository.save(agency));
+        Agency saved = agencyRepository.save(agency);
+        if ("activate".equalsIgnoreCase(action)) {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            saved.getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.REGISTRATION,
+                            "AGENCY_APPROVED",
+                            "Tài khoản đại lý đã được kích hoạt",
+                            "Tài khoản đại lý " + saved.getName() + " đã được kích hoạt và sẵn sàng giao dịch.",
+                            "AGENCY",
+                            saved.getId(),
+                            "Home"
+                    )
+            );
+        } else if ("reject".equalsIgnoreCase(action)) {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            saved.getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.REGISTRATION,
+                            "AGENCY_REJECTED",
+                            "Hồ sơ đăng ký chưa được duyệt",
+                            "Hồ sơ đại lý " + saved.getName() + " chưa được phê duyệt. Vui lòng liên hệ quản trị viên để biết thêm chi tiết.",
+                            "AGENCY",
+                            saved.getId(),
+                            "Profile"
+                    )
+            );
+        }
+        return new AgencyDTO(saved);
     }
 
     public List<Map<String, Object>> getCategoryStats() {
@@ -861,6 +932,37 @@ public class AgencyService {
                     : "Đã từ chối yêu cầu chuyển về Khách lẻ");
         }
         typeChangeHistoryRepository.save(history);
+        String targetLabel = targetType == AgencyType.WHOLESALE ? "Khách sỉ (Đại lý)" : "Khách lẻ";
+        if (request.isApproved()) {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            agency.getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.REGISTRATION,
+                            "AGENCY_TYPE_SWITCH_APPROVED",
+                            "Chuyển đổi loại hình tài khoản thành công",
+                            "Yêu cầu chuyển đổi tài khoản của bạn sang " + targetLabel + " đã được phê duyệt.",
+                            "TYPE_SWITCH",
+                            history.getId(),
+                            "AccountTypeSwitch"
+                    )
+            );
+        } else {
+            String rejNote = history.getRejectReason() != null && !history.getRejectReason().isBlank()
+                    ? " Lý do: " + history.getRejectReason()
+                    : "";
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            agency.getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.REGISTRATION,
+                            "AGENCY_TYPE_SWITCH_REJECTED",
+                            "Yêu cầu chuyển đổi loại hình bị từ chối",
+                            "Yêu cầu chuyển sang " + targetLabel + " chưa được phê duyệt." + rejNote,
+                            "TYPE_SWITCH",
+                            history.getId(),
+                            "AccountTypeSwitch"
+                    )
+            );
+        }
         return response;
     }
 

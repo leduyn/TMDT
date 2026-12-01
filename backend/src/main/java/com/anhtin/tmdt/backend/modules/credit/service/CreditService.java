@@ -296,6 +296,9 @@ public class CreditService {
     @Autowired
     private DepositPaymentRepository depositPaymentRepository;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.notification.service.NotificationService notificationService;
+
     @Transactional
     public void processOverdue(Long orderId, Double amount) {
         Order order = orderRepository.findById(orderId)
@@ -361,6 +364,24 @@ public class CreditService {
 
         agentCreditRepository.save(credit);
         agencyDebtService.recalculateDebts(credit.getAgency().getId());
+
+        if (remainingOverdue > 0 && order.getAgency() != null) {
+            String orderCode = (order.getOrderCode() != null && !order.getOrderCode().isBlank())
+                    ? "#" + order.getOrderCode() : "#" + order.getId();
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            order.getAgency().getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.DEBT,
+                            "DEBT_OVERDUE",
+                            "Cảnh báo công nợ quá hạn " + orderCode,
+                            String.format("Khoản nợ %,.0fđ của đơn %s đã quá hạn thanh toán và bắt đầu tính lãi phạt. Vui lòng thanh toán sớm.",
+                                    remainingOverdue, orderCode),
+                            "OVERDUE_DEBT",
+                            order.getId(),
+                            "Debt"
+                    ).withDedupKey("DEBT_OVERDUE:" + order.getId() + ":" + java.time.LocalDate.now())
+            );
+        }
     }
 
     private String fmtAmount(double d) {

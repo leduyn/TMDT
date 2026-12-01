@@ -46,6 +46,9 @@ public class DebtSettlementEngine {
     @Autowired
     private FinancialAuditLedgerService ledgerService;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.notification.service.NotificationService notificationService;
+
     /**
      * Xử lý thanh toán / giảm công nợ cho cặp KH - NM theo nguyên tắc cuốn chiếu V7/V8/V9
      */
@@ -350,6 +353,20 @@ public class DebtSettlementEngine {
                     offsetAmount,
                     "Tự động cấn trừ TBL cho khoản nợ " + debt.getDebtCode(),
                     "SYSTEM"
+            );
+
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            agencyId,
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.DEBT,
+                            "GUARANTEE_OFFSET_EXECUTED",
+                            "Đã cấn trừ công nợ từ Tiền bảo lãnh",
+                            String.format("Hệ thống đã tự động cấn trừ %,.0fđ từ Tiền bảo lãnh để thanh toán khoản nợ %s.",
+                                    offsetAmount, debt.getDebtCode()),
+                            "GUARANTEE",
+                            gt.getId(),
+                            "Debt"
+                    )
             );
         }
 

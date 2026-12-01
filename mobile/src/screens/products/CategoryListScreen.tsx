@@ -19,7 +19,11 @@ import { useGuideTarget } from '../../guide/useGuideTarget';
 import { useGuide } from '../../guide/useGuide';
 
 export function CategoryListScreen({ navigation, route }: any) {
-  const { agencyId, userRole } = useAuth();
+  const { agencyId, userRole, agencyType } = useAuth();
+  const isAgencyUser =
+    userRole === 'ROLE_AGENCY' ||
+    userRole === 'AGENCY' ||
+    Boolean(agencyId);
   const { addItem, totalItems } = useCart();
   const { selectedCustomer } = useBuyer();
   const { startGuide } = useGuide();
@@ -69,7 +73,7 @@ export function CategoryListScreen({ navigation, route }: any) {
 
   const loadCategories = useCallback(async () => {
     try {
-      const data = userRole === 'ROLE_AGENCY' && agencyId
+      const data = isAgencyUser && agencyId
         ? await categoryApi.getForAgency(agencyId)
         : await categoryApi.getAll();
       const level = data.filter(c => c.level === 1);
@@ -82,7 +86,7 @@ export function CategoryListScreen({ navigation, route }: any) {
     } finally {
       setLoading(false);
     }
-  }, [userRole, agencyId]);
+  }, [isAgencyUser, agencyId]);
 
   const loadSubCategories = async (catId: number) => {
     setSubLoading(true);
@@ -277,14 +281,14 @@ export function CategoryListScreen({ navigation, route }: any) {
             </View>
           ) : null}
         </TouchableOpacity>
-        {userRole === 'ROLE_AGENCY' && (
+        {isAgencyUser && (
           <TouchableOpacity style={styles.guideBtn} onPress={() => startGuide('3')}>
             <Ionicons name="help-circle-outline" size={22} color={Colors.white} />
           </TouchableOpacity>
         )}
       </View>
 
-      {userRole === 'ROLE_AGENCY' ? (
+      {isAgencyUser && agencyType !== 'RETAIL' ? (
         <TouchableOpacity
           style={styles.buyerBar}
           onPress={() => setShowBuyerModal(true)}
@@ -304,7 +308,7 @@ export function CategoryListScreen({ navigation, route }: any) {
         <View style={[styles.center, { flex: 1 }]}>
           <Ionicons name="layers-outline" size={48} color={Colors.textTertiary} />
           <Text style={styles.emptyText}>Không có danh mục</Text>
-          {userRole === 'ROLE_AGENCY' && (
+          {isAgencyUser && (
             <Text style={styles.emptyHintText}>Chạm vào nút + để mở thêm danh mục</Text>
           )}
         </View>
@@ -454,7 +458,7 @@ export function CategoryListScreen({ navigation, route }: any) {
       )}
 
       {/* FAB - Open Categories */}
-      {userRole === 'ROLE_AGENCY' && (
+      {isAgencyUser && (
         <TouchableOpacity
           ref={fabRef}
           style={styles.fab}

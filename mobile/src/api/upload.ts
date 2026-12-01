@@ -1,13 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
-import { API_BASE } from './client';
+import { getApiBase } from './client';
 
 const uploadToEndpoint = async (endpoint: string, uri: string, mimeType?: string): Promise<{ url: string }> => {
   const token = await AsyncStorage.getItem('token');
   const cacheUri = FileSystem.cacheDirectory + `upload_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   await FileSystem.copyAsync({ from: uri, to: cacheUri });
   try {
-    const res = await FileSystem.uploadAsync(`${API_BASE}${endpoint}`, cacheUri, {
+    const res = await FileSystem.uploadAsync(`${getApiBase()}${endpoint}`, cacheUri, {
       httpMethod: 'POST',
       fieldName: 'file',
       uploadType: FileSystem.FileSystemUploadType.MULTIPART,

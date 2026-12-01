@@ -7,18 +7,23 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
+import { useApiConfig } from '../../context/ApiConfigContext';
+import { formatDisplayHost } from '../../api/client';
+import { ServerConfigModal } from '../../components/ServerConfigModal';
 import { Colors, FontSize, FontWeight, BorderRadius, Spacing, Shadow } from '../../theme';
 
 const { width } = Dimensions.get('window');
 
 export function LoginScreen({ navigation }: any) {
   const { login, agencyLogin } = useAuth();
+  const { apiBase } = useApiConfig();
   const [loginMode, setLoginMode] = useState<'username' | 'phone'>('username');
   const [username, setUsername] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [serverModalVisible, setServerModalVisible] = useState(false);
   
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(40)).current;
@@ -197,7 +202,29 @@ export function LoginScreen({ navigation }: any) {
             </TouchableOpacity>
           </View>
         </Animated.View>
+
+        <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
+          <TouchableOpacity
+            style={styles.serverPill}
+            onPress={() => setServerModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="server-outline" size={16} color={Colors.accent} />
+            <Text style={styles.serverPillText} numberOfLines={1}>
+              API: {formatDisplayHost(apiBase)}
+            </Text>
+            <View style={styles.serverPillAction}>
+              <Text style={styles.serverPillActionText}>Đổi</Text>
+              <Ionicons name="settings-outline" size={13} color={Colors.white} />
+            </View>
+          </TouchableOpacity>
+        </Animated.View>
       </KeyboardAvoidingView>
+
+      <ServerConfigModal
+        visible={serverModalVisible}
+        onClose={() => setServerModalVisible(false)}
+      />
     </View>
   );
 }
@@ -295,4 +322,37 @@ const styles = StyleSheet.create({
   },
   registerLabel: { fontSize: FontSize.md, color: Colors.textSecondary },
   registerLink: { fontSize: FontSize.md, color: Colors.primary, fontWeight: FontWeight.bold },
+  serverPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.lg,
+    paddingVertical: 10,
+    paddingHorizontal: Spacing.lg,
+    borderRadius: BorderRadius.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    gap: Spacing.sm,
+  },
+  serverPillText: {
+    flex: 1,
+    fontSize: FontSize.sm,
+    color: Colors.white,
+    fontWeight: FontWeight.medium,
+  },
+  serverPillAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  serverPillActionText: {
+    fontSize: FontSize.xs,
+    color: Colors.white,
+    fontWeight: FontWeight.bold,
+  },
 });

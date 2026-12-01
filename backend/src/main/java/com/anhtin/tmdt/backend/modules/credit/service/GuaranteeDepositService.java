@@ -37,6 +37,9 @@ public class GuaranteeDepositService {
     @Autowired
     private DebtSettlementEngine settlementEngine;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.notification.service.NotificationService notificationService;
+
     @Transactional(readOnly = true)
     public List<GuaranteeTransactionDTO> getAllTransactions() {
         return guaranteeTransactionRepository.findAll().stream()
@@ -163,6 +166,23 @@ public class GuaranteeDepositService {
             agentCreditRepository.save(credit);
         }
 
+        if (saved.getAgency() != null) {
+            String actionLabel = saved.getTransactionType() == GuaranteeTransactionType.INCREASE_TBL ? "Nạp" : "Giảm/Rút";
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            saved.getAgency().getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.DEBT,
+                            "GUARANTEE_APPROVED",
+                            "Cập nhật Tiền bảo lãnh (TBL)",
+                            String.format("Giao dịch %s Tiền bảo lãnh %,.0fđ (%s) đã được kế toán phê duyệt.",
+                                    actionLabel, saved.getAmount() != null ? saved.getAmount() : 0.0, saved.getTransactionCode()),
+                            "GUARANTEE",
+                            saved.getId(),
+                            "Debt"
+                    )
+            );
+        }
+
         return GuaranteeTransactionDTO.fromEntity(saved);
     }
 
@@ -185,6 +205,21 @@ public class GuaranteeDepositService {
         g.setConfirmedAt(LocalDateTime.now());
         g.setConfirmedBy(username);
         GuaranteeTransaction saved = guaranteeTransactionRepository.save(g);
+        if (saved.getAgency() != null) {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            saved.getAgency().getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.DEBT,
+                            "GUARANTEE_REJECTED",
+                            "Giao dịch Tiền bảo lãnh bị từ chối",
+                            String.format("Giao dịch Tiền bảo lãnh %,.0fđ (%s) chưa được duyệt. Lý do: %s",
+                                    saved.getAmount() != null ? saved.getAmount() : 0.0, saved.getTransactionCode(), reason.trim()),
+                            "GUARANTEE",
+                            saved.getId(),
+                            "Debt"
+                    )
+            );
+        }
         return GuaranteeTransactionDTO.fromEntity(saved);
     }
 }

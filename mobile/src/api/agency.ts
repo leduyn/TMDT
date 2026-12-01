@@ -1,5 +1,4 @@
-import { fetchJSON } from './client';
-import { API_BASE } from './client';
+import { fetchJSON, getApiBase } from './client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { UserDTO } from '../types';
 
@@ -31,7 +30,7 @@ export const agencyApi = {
     }),
   update: async (id: number, data: Partial<{ name: string; phone: string; avatarUrl: string }>) => {
     const token = await AsyncStorage.getItem('token');
-    const res = await fetch(`${API_BASE}/api/agencies/${id}`, {
+    const res = await fetch(`${getApiBase()}/api/agencies/${id}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',

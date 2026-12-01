@@ -103,6 +103,9 @@ public class OrderService {
     private AgencyService agencyService;
 
     @Autowired
+    private com.anhtin.tmdt.backend.modules.notification.service.NotificationService notificationService;
+
+    @Autowired
     private CreditService creditService;
 
     @Autowired
@@ -431,6 +434,16 @@ public class OrderService {
 
         // Lưu ý theo nghiệp vụ V10 & CT Ưu đãi: KHÔNG tích lũy điểm Loyalty hoặc Doanh số Ưu đãi kích hoạt tại thời điểm tạo đơn.
         // Chỉ tích lũy khi đơn hàng ĐÃ GHI NHẬN CÔNG NỢ (khi chuyển sang DELIVERING).
+
+        publishOrderNotification(
+                savedOrder,
+                "ORDER_CREATED",
+                "Đặt hàng thành công " + formatOrderCode(savedOrder),
+                String.format("Đơn hàng %s trị giá %,.0fđ đã được tiếp nhận (%s).",
+                        formatOrderCode(savedOrder),
+                        savedOrder.getTotalAmount() != null ? savedOrder.getTotalAmount() : 0.0,
+                        resolveOrderStatusLabel(savedOrder.getStatus()))
+        );
 
         return savedOrder;
     }
@@ -766,6 +779,7 @@ public class OrderService {
         }
 
         recordStatusHistory(savedOrder, oldStatus, status, changedBy, note);
+        publishOrderStatusTransitionNotification(savedOrder, oldStatus, status, note);
 
         return convertToDTO(savedOrder);
     }
@@ -918,6 +932,13 @@ public class OrderService {
                 note != null ? note : (order.getPaymentNoticeNote() != null ? order.getPaymentNoticeNote() : ""));
         order.setInternalNote((currentInternalNote.isEmpty() ? "" : currentInternalNote + "\n") + paymentLog);
         orderRepository.save(order);
+
+        publishOrderNotification(
+                order,
+                "ORDER_PAYMENT_CONFIRMED",
+                "Xác nhận thanh toán đơn " + formatOrderCode(order),
+                String.format("Kế toán đã xác nhận khoản thanh toán %,.0fđ cho đơn hàng %s.", payAmount, formatOrderCode(order))
+        );
         return convertToDTO(order);
     }
 
@@ -1041,6 +1062,96 @@ public class OrderService {
 
         agencyDebtService.createDebtsForOrder(order);
         updateOrderStatus(orderId, "PENDING", null, "Xác nhận thanh toán thành công - Chuyển sang PENDING");
+        publishOrderNotification(
+                order,
+                "ORDER_PAYMENT_CONFIRMED",
+                "Xác nhận thanh toán đơn " + formatOrderCode(order),
+                "Hệ thống đã xác nhận thanh toán thành công cho đơn hàng " + formatOrderCode(order) + "."
+        );
+    }
+
+    private String formatOrderCode(Order order) {
+        return (order.getOrderCode() != null && !order.getOrderCode().isBlank())
+                ? "#" + order.getOrderCode()
+                : "#" + order.getId();
+    }
+
+    private String resolveOrderStatusLabel(String status) {
+        if (status == null) return "";
+        try {
+            return com.anhtin.tmdt.backend.modules.order.entity.OrderStatus.valueOf(status.toUpperCase()).getDisplayName();
+        } catch (IllegalArgumentException e) {
+            return status;
+        }
+    }
+
+    private void publishOrderNotification(Order order, String eventCode, String title, String body) {
+        if (order == null || order.getAgency() == null) return;
+        notificationService.publish(
+                com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                        order.getAgency().getId(),
+                        com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.ORDER,
+                        eventCode,
+                        title,
+                        body,
+                        "ORDER",
+                        order.getId(),
+                        "OrderDetail"
+                ).withMetadata(java.util.Map.of(
+                        "orderCode", formatOrderCode(order),
+                        "status", order.getStatus() != null ? order.getStatus() : ""
+                ))
+        );
+    }
+
+    private void publishOrderStatusTransitionNotification(Order order, String oldStatus, String newStatus, String note) {
+        if (order == null || order.getAgency() == null || newStatus == null || newStatus.equalsIgnoreCase(oldStatus)) {
+            return;
+        }
+        String code = formatOrderCode(order);
+        String upper = newStatus.toUpperCase();
+        switch (upper) {
+            case "CONFIRMED" -> publishOrderNotification(
+                    order, "ORDER_CONFIRMED",
+                    "Đơn hàng " + code + " đã được xác nhận",
+                    "Đơn hàng " + code + " của bạn đã được xác nhận và chuẩn bị chuyển sang kho soạn hàng."
+            );
+            case "PACKING" -> publishOrderNotification(
+                    order, "ORDER_PACKING",
+                    "Đang soạn hàng đơn " + code,
+                    "Kho hàng đang đóng gói sản phẩm cho đơn hàng " + code + " của bạn."
+            );
+            case "DELIVERING", "SHIPPING" -> publishOrderNotification(
+                    order, "ORDER_DELIVERING",
+                    "Đơn hàng " + code + " đang được giao",
+                    "Đơn hàng " + code + " đang trên đường vận chuyển đến địa chỉ nhận hàng của bạn."
+            );
+            case "DELIVERED", "COMPLETED" -> publishOrderNotification(
+                    order, "ORDER_DELIVERED",
+                    "Giao hàng thành công đơn " + code,
+                    String.format("Đơn hàng %s (%,.0fđ) đã được giao thành công. Cảm ơn bạn đã đồng hành!",
+                            code, order.getTotalAmount() != null ? order.getTotalAmount() : 0.0)
+            );
+            case "CANCELLED" -> {
+                String reasonText = (note != null && !note.isBlank()) ? " Lý do: " + note : "";
+                publishOrderNotification(
+                        order, "ORDER_CANCELLED",
+                        "Đơn hàng " + code + " đã bị hủy",
+                        "Đơn hàng " + code + " đã bị hủy." + reasonText
+                );
+            }
+            case "DRAFT" -> {
+                if ("PENDING_APPROVAL".equalsIgnoreCase(oldStatus)) {
+                    String reasonText = (note != null && !note.isBlank()) ? " Lý do: " + note : "";
+                    publishOrderNotification(
+                            order, "ORDER_APPROVAL_REJECTED",
+                            "Đơn hàng " + code + " cần điều chỉnh",
+                            "Đơn hàng " + code + " chưa được phê duyệt." + reasonText
+                    );
+                }
+            }
+            default -> {}
+        }
     }
 
     @Transactional

@@ -40,7 +40,8 @@ import {
   Award,
   DollarSign,
   TrendingUp,
-  Gift
+  Gift,
+  Bell
 } from 'lucide-react';
 import * as Icons from 'lucide-react';
 
@@ -248,6 +249,7 @@ export default function Sidebar() {
         { label: 'Hướng dẫn', href: '/admin/guides', icon: BookOpen, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Guide Targets', href: '/admin/guide-targets', icon: Target, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Quản lý Banner', href: '/admin/banners', icon: Megaphone, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
+        { label: 'Quản lý Thông báo', href: '/admin/notifications', icon: Bell, roles: ['ROLE_COMPANY', 'ROLE_ADMIN'] },
         { label: 'Cài đặt', href: '/settings', icon: Settings, roles: ['ROLE_COMPANY'] },
       ],
     },

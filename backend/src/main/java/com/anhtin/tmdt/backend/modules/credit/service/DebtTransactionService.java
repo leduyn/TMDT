@@ -47,6 +47,9 @@ public class DebtTransactionService {
     @Autowired
     private FinancialAuditLedgerService ledgerService;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.notification.service.NotificationService notificationService;
+
     @Transactional(readOnly = true)
     public List<DebtTransactionDTO> getAllTransactions() {
         return transactionRepository.findAll().stream()
@@ -258,6 +261,22 @@ public class DebtTransactionService {
             });
         }
 
+        if (saved.getAgency() != null) {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            saved.getAgency().getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.DEBT,
+                            "DEBT_PAYMENT_APPROVED",
+                            "Thanh toán công nợ đã được duyệt",
+                            String.format("Giao dịch %s (%,.0fđ) đã được kế toán xác nhận và ghi nhận vào công nợ của bạn.",
+                                    saved.getTransactionCode(), saved.getAmount() != null ? saved.getAmount() : 0.0),
+                            "DEBT_TRANSACTION",
+                            saved.getId(),
+                            "Debt"
+                    )
+            );
+        }
+
         return DebtTransactionDTO.fromEntity(saved);
     }
 
@@ -294,6 +313,22 @@ public class DebtTransactionService {
                 ord.setInternalNote((currentInternalNote.isEmpty() ? "" : currentInternalNote + "\n") + rejectLog);
                 orderRepository.save(ord);
             });
+        }
+
+        if (saved.getAgency() != null) {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            saved.getAgency().getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.DEBT,
+                            "DEBT_PAYMENT_REJECTED",
+                            "Giao dịch thanh toán công nợ bị từ chối",
+                            String.format("Giao dịch %s (%,.0fđ) chưa được xác nhận. Lý do: %s",
+                                    saved.getTransactionCode(), saved.getAmount() != null ? saved.getAmount() : 0.0, reason.trim()),
+                            "DEBT_TRANSACTION",
+                            saved.getId(),
+                            "Debt"
+                    )
+            );
         }
 
         return DebtTransactionDTO.fromEntity(saved);
@@ -385,6 +420,19 @@ public class DebtTransactionService {
         t.setCreatedBy(username != null ? username : "MOBILE_USER");
 
         DebtTransaction saved = transactionRepository.save(t);
+        notificationService.publish(
+                com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                        agency.getId(),
+                        com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.DEBT,
+                        "DEBT_PAYMENT_REPORTED",
+                        "Đã tiếp nhận báo thanh toán công nợ",
+                        String.format("Khoản báo chuyển khoản %,.0fđ (%s) đã được ghi nhận và đang chờ kế toán đối soát.",
+                                saved.getAmount() != null ? saved.getAmount() : 0.0, saved.getTransactionCode()),
+                        "DEBT_TRANSACTION",
+                        saved.getId(),
+                        "Debt"
+                )
+        );
         return DebtTransactionDTO.fromEntity(saved);
     }
 

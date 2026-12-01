@@ -363,12 +363,68 @@ export interface DashboardDTO {
 
 export interface NotificationDTO {
   id: number;
+  campaignId?: number;
+  category?: 'REGISTRATION' | 'ORDER' | 'DEBT' | 'PROMOTION' | 'SYSTEM' | string;
+  eventCode?: string;
   title: string;
   body: string;
   type: string;
+  imageUrl?: string;
+  hasRichContent?: boolean;
+  referenceType?: string;
   referenceId?: number;
+  deepLinkScreen?: string;
+  metadata?: Record<string, any>;
+  read: boolean;
+  readAt?: string;
+  createdAt: string;
+}
+
+export interface NotificationPageResponse {
+  content: NotificationDTO[];
+  unreadCount: number;
+  totalElements: number;
+  page: number;
+  size: number;
+  hasMore: boolean;
+}
+
+export interface NotificationAttachedCategoryDTO {
+  id: number;
+  name: string;
+  imageUrl?: string;
+}
+
+export interface NotificationLinkedPromotionDTO {
+  type: 'PROMOTION' | 'REBATE' | 'ACTIVATION_INCENTIVE' | string;
+  id: number;
+  code?: string;
+  name: string;
+  description?: string;
+  startDate?: string;
+  endDate?: string;
+  deepLinkScreen?: string;
+}
+
+export interface NotificationDetailDTO {
+  id: number;
+  campaignId?: number;
+  category: string;
+  eventCode: string;
+  title: string;
+  body: string;
+  detailContent?: string;
+  imageUrl?: string;
+  actionType?: string;
+  actionTarget?: string;
+  referenceType?: string;
+  referenceId?: number;
+  deepLinkScreen?: string;
   read: boolean;
   createdAt: string;
+  attachedProducts: ProductDTO[];
+  attachedCategories: NotificationAttachedCategoryDTO[];
+  linkedPromotion?: NotificationLinkedPromotionDTO | null;
 }
 
 export interface CreditDetailResponse {

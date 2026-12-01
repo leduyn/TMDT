@@ -1,4 +1,4 @@
-import { fetchJSON, API_BASE } from './client';
+import { fetchJSON } from './client';
 import type { LoginRequest, AgencyLoginRequest, RegisterRequest, AgencyRegisterRequest, JwtResponse, UserDTO, SurveyQuestion, CategoryDTO, TaxLookupResponse } from '../types';
 
 export const taxApi = {

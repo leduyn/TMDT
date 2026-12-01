@@ -34,6 +34,9 @@ public class CustomerCreditSettingService {
     @Autowired
     private AgentCreditRepository agentCreditRepository;
 
+    @Autowired
+    private com.anhtin.tmdt.backend.modules.notification.service.NotificationService notificationService;
+
     @Transactional(readOnly = true)
     public List<CustomerCreditSettingDTO> getAllSettings() {
         return settingRepository.findAll().stream()
@@ -267,6 +270,23 @@ public class CustomerCreditSettingService {
         credit.setCreditLimit(s.getCreditLimit());
         credit.setDebtTermDays(s.getDebtTermDays());
         agentCreditRepository.save(credit);
+
+        if (s.getAgency() != null) {
+            notificationService.publish(
+                    com.anhtin.tmdt.backend.modules.notification.event.NotificationTriggerEvent.forAgency(
+                            s.getAgency().getId(),
+                            com.anhtin.tmdt.backend.modules.notification.entity.NotificationCategory.DEBT,
+                            "CREDIT_LIMIT_UPDATED",
+                            "Cập nhật hạn mức công nợ",
+                            String.format("Hạn mức tín dụng mới của bạn là %,.0fđ với kỳ hạn thanh toán %d ngày.",
+                                    s.getCreditLimit() != null ? s.getCreditLimit() : 0.0,
+                                    s.getDebtTermDays() != null ? s.getDebtTermDays() : 0),
+                            "CREDIT_LIMIT",
+                            s.getId(),
+                            "Debt"
+                    )
+            );
+        }
     }
 
     /**
